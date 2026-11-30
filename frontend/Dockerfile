@@ -8,7 +8,10 @@ RUN npm run build
 # Unprivileged nginx: runs as uid 101, listens on 8080 (HTTP) / 8443 (HTTPS)
 FROM nginxinc/nginx-unprivileged:1.29-alpine
 USER root
-RUN rm -f /etc/nginx/conf.d/default.conf \
+# Pick up Alpine security fixes released after the base image was built; curl is unused
+# hadolint ignore=DL3018
+RUN apk upgrade --no-cache && (apk del --no-cache curl || true) \
+    && rm -f /etc/nginx/conf.d/default.conf \
     && mkdir -p /etc/nginx/certs \
     && chown -R nginx:nginx /etc/nginx/conf.d
 COPY nginx/http.conf.template /etc/nginx/templates/http.conf.template
