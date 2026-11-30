@@ -6,7 +6,7 @@ COPY . .
 RUN npm run build
 
 # Unprivileged nginx: runs as uid 101, listens on 8080 (HTTP) / 8443 (HTTPS)
-FROM nginxinc/nginx-unprivileged:1.29-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine
 USER root
 # Pick up Alpine security fixes released after the base image was built; curl is unused
 # hadolint ignore=DL3018
