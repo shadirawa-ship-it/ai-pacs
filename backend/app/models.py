@@ -23,6 +23,33 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(32), default="viewer")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Security state (all nullable so existing databases migrate in place)
+    mfa_enabled: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
+    mfa_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)  # AES-GCM encrypted
+    mfa_recovery_codes: Mapped[list | None] = mapped_column(JSON, nullable=True)  # sha256 hashes
+    mfa_last_step: Mapped[int | None] = mapped_column(Integer, nullable=True)  # TOTP replay guard
+    failed_logins: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    must_change_password: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class UserSession(Base):
+    """Server-side session. The cookie holds a random token; only its hash is stored,
+    so sessions can be revoked (logout, password change, deactivation) and expire
+    after inactivity (HIPAA automatic logoff) or an absolute lifetime."""
+
+    __tablename__ = "user_sessions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class AuditLog(Base):
@@ -38,6 +65,10 @@ class AuditLog(Base):
     resource_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     detail: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    outcome: Mapped[str | None] = mapped_column(String(16), nullable=True)  # success|failure
+    # Tamper evidence: each row's hash covers its content and the previous row's hash
+    prev_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    row_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class AIAnalysis(Base):

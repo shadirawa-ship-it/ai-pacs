@@ -6,7 +6,22 @@ export interface User {
   name: string;
   role: Role;
   active: boolean;
+  mfa_enabled: boolean;
+  must_change_password: boolean;
+  mfa_enrollment_required: boolean;
+  locked: boolean;
+  last_login_at: string | null;
+  session_idle_minutes: number;
 }
+
+/** First step of sign-in when the account has MFA turned on. */
+export interface MfaChallenge {
+  mfa_required: true;
+  mfa_token: string;
+}
+
+/** Account still needs a password change or MFA enrollment before normal use. */
+export const isRestricted = (u: User) => u.must_change_password || u.mfa_enrollment_required;
 
 export interface StudySummary {
   id: string;
@@ -140,6 +155,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Header for background polling: it must not keep an idle session alive. */
+export const BACKGROUND = { "X-PACS-Background": "1" };
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
@@ -153,6 +171,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       /* not json */
     }
     if (res.status === 401 && !path.startsWith("/api/auth/")) window.dispatchEvent(new Event("pacs:unauthorized"));
+    if (res.status === 403 && (msg === "mfa_enrollment_required" || msg === "password_change_required"))
+      window.dispatchEvent(new Event("pacs:account-setup"));
     throw new ApiError(res.status, msg);
   }
   if (res.status === 204) return undefined as T;

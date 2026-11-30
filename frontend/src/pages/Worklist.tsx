@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ageFrom, api, fmtDate, type StudySummary } from "../api";
+import { ageFrom, api, BACKGROUND, fmtDate, type StudySummary } from "../api";
 import { AIBadge, ModalityBadges, ReportBadge } from "../components/Badges";
 
 const MODALITIES = ["CT", "MR", "US", "CR", "DX", "XA", "RF", "MG", "NM", "PT"];
@@ -28,7 +28,7 @@ export default function Worklist() {
     q.set("limit", "200");
     if (priority) q.set("sort", "priority");
     try {
-      setStudies(await api<StudySummary[]>(`/api/studies?${q}`));
+      setStudies(await api<StudySummary[]>(`/api/studies?${q}`, quiet ? { headers: BACKGROUND } : {}));
     } catch (e) {
       setError((e as Error).message);
     } finally {

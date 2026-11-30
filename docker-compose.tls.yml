@@ -1,0 +1,37 @@
+# Production overlay: HTTPS for the web app and DICOM TLS for modalities.
+#   ./scripts/gen-certs.sh                       # test CA + certs (or bring your own, see docs/SECURITY.md)
+#   docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build
+#
+# Web:   https://<host>  (443; port 80 only redirects to HTTPS)
+# DICOM: TLS on ${DICOM_TLS_PORT:-2762} (DICOM PS3.15 "BCP 195" TLS profile). The
+#        plaintext DICOM port is not published. Modalities must present a client
+#        certificate signed by the CA in deploy/certs/ca.crt (mutual TLS).
+
+services:
+  web:
+    ports: !override
+      - "${HTTPS_PORT:-443}:8443"
+      - "${HTTP_PORT:-80}:8080"
+    environment:
+      TLS_ENABLED: "true"
+    volumes:
+      - ./deploy/certs/web:/etc/nginx/certs:ro
+
+  orthanc:
+    ports: !override
+      - "${DICOM_TLS_PORT:-2762}:4242"
+    environment:
+      ORTHANC__DICOM_TLS_ENABLED: "true"
+      ORTHANC__DICOM_TLS_CERTIFICATE: /etc/orthanc-tls/tls.crt
+      ORTHANC__DICOM_TLS_PRIVATE_KEY: /etc/orthanc-tls/tls.key
+      ORTHANC__DICOM_TLS_TRUSTED_CERTIFICATES: /etc/orthanc-tls/ca.crt
+      ORTHANC__DICOM_TLS_REMOTE_CERTIFICATE_REQUIRED: ${DICOM_TLS_REQUIRE_CLIENT_CERT:-true}
+      ORTHANC__DICOM_TLS_MINIMUM_PROTOCOL_VERSION: "4"   # TLS 1.2 or newer
+    volumes:
+      - ./deploy/certs/dicom:/etc/orthanc-tls:ro
+
+  api:
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      COOKIE_SECURE: "true"
+      MFA_REQUIRED: ${MFA_REQUIRED:-true}
