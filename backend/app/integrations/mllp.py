@@ -64,7 +64,9 @@ def start() -> None:
     global _server
     if _server:
         return
-    _server = _Server(("0.0.0.0", settings.hl7_mllp_port), Handler)
+    # All interfaces *inside the container*. Exposure on the host is decided by the
+    # compose port mapping (HL7_BIND, default 127.0.0.1) and HL7_ALLOWED_IPS.
+    _server = _Server(("0.0.0.0", settings.hl7_mllp_port), Handler)  # nosec B104
     threading.Thread(target=_server.serve_forever, name="hl7-mllp", daemon=True).start()
     log.info("HL7 MLLP listener on port %s", settings.hl7_mllp_port)
 
