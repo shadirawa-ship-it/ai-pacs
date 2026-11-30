@@ -10,7 +10,8 @@ from . import auditlog
 from .auth import hash_password
 from .config import settings
 from .db import Base, SessionLocal, add_missing_columns, engine
-from .models import User, utcnow
+from .models import ReportTemplate, User, utcnow
+from .templates_seed import DEFAULT_TEMPLATES
 from .security import SecurityHeadersMiddleware, check_production_config
 from .ai import triage
 from .routers import admin, ai, auth, reports, studies
@@ -32,6 +33,9 @@ def startup() -> None:
         log.info("Added column %s", col)
     auditlog.install_db_guards(engine)
     with SessionLocal() as db:
+        if db.scalar(select(ReportTemplate).limit(1)) is None:
+            db.add_all(ReportTemplate(**t) for t in DEFAULT_TEMPLATES)
+            db.commit()
         if db.scalar(select(User).limit(1)) is None:
             if not settings.admin_password:
                 log.warning("No users exist and ADMIN_PASSWORD is empty; set it to create the first admin")
@@ -60,7 +64,8 @@ app = FastAPI(title="AI PACS API", version="0.1.0", docs_url="/api/docs" if _doc
               openapi_url="/api/openapi.json" if _docs else None, redoc_url=None, lifespan=lifespan)
 app.add_middleware(SecurityHeadersMiddleware)
 
-for r in (auth.router, auth.users_router, studies.router, ai.router, reports.router, admin.router):
+for r in (auth.router, auth.users_router, studies.router, ai.router, reports.router,
+          reports.templates_router, admin.router):
     app.include_router(r)
 
 

@@ -164,9 +164,11 @@ AI draft read + chat, reports with sign-off, users/roles, audit, DICOM nodes.
 **Phase 2 (in progress):**
 * Done: prior-study comparison, CT window presets, automatic triage on
   arrival with critical-alert banner, acknowledgement, webhook and priority sort.
+* Done: report templates per modality (scored by modality and study keywords,
+  admin-editable), addenda to signed reports, PDF export (reportlab).
 * Modality worklist (MWL) and HL7/FHIR orders from the RIS/HIS.
 * MIP for angiography / CTA in the AI context.
-* Report templates per modality, addenda, PDF export, DICOM SR output.
+* DICOM SR output of signed reports.
 * Done: MFA, automatic logoff, ATNA audit, HTTPS/DICOM TLS (see SECURITY.md).
 * SSO (OIDC/SAML), per-site access rules, native MLLP over TLS.
 

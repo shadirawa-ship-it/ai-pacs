@@ -46,3 +46,19 @@ def test_auth_roles_and_audit():
         assert c.get("/api/users").status_code == 403
         assert c.post("/api/ai/studies/x/analyze", json={}).status_code == 403
         assert c.put("/api/reports/x", json={"findings": "a"}).status_code == 403
+
+
+def test_report_sign_addendum_and_templates():
+    with TestClient(app) as c:
+        admin_login(c)
+        assert len(c.get("/api/report-templates").json()) >= 8  # seeded defaults
+        assert c.post("/api/reports/s1/addenda", json={"text": "x"}).status_code == 409  # no report yet
+        assert c.put("/api/reports/s1", json={"findings": "F", "impression": "I"}).status_code == 200
+        assert c.post("/api/reports/s1/addenda", json={"text": "x"}).status_code == 409  # not signed
+        assert c.post("/api/reports/s1/sign").json()["status"] == "final"
+        assert c.put("/api/reports/s1", json={"findings": "changed"}).status_code == 409
+        r = c.post("/api/reports/s1/addenda", json={"text": "Addendum text"}).json()
+        assert [a["text"] for a in r["addenda"]] == ["Addendum text"]
+        t = c.post("/api/report-templates", json={"name": "Mine", "modality": "us", "findings": "a"}).json()
+        assert t["modality"] == "US"
+        assert c.delete(f"/api/report-templates/{t['id']}").status_code == 200

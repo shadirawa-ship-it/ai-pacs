@@ -15,6 +15,9 @@ AI assistant for decision support.
   arriving; possible critical findings raise a banner, jump to the top of the
   worklist and can post to a webhook. The AI compares with the patient's prior
   study and sees CT in lung/soft-tissue/bone/brain windows.
+* **Reporting:** structured templates per modality (best match starred and
+  editable by admins), AI draft insertion, sign-off, addenda to signed reports
+  and PDF export.
 * Roles, audit log, upload (files / folders / ZIP), send to remote DICOM nodes.
 
 ![Worklist](docs/screenshots/2-worklist.png)
@@ -95,6 +98,7 @@ on port `2762` using a client certificate (see [docs/SECURITY.md](docs/SECURITY.
 | `AUTO_TRIAGE_MODALITIES` | Modalities to auto-triage (default CT,MR,CR,DX,US,XA,NM,PT,MG,RF) |
 | `ALERT_WEBHOOK_URL` | Optional POST target for critical AI alerts (no patient identifiers) |
 | `PUBLIC_URL` | Base URL used in alert links |
+| `REPORT_INSTITUTION` | Institution name printed on report PDFs |
 | `COOKIE_SECURE` | `true` when served over HTTPS |
 
 ## Roles

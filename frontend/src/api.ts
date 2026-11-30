@@ -147,6 +147,18 @@ export interface Report {
   updated_at: string | null;
   signed_by: string | null;
   signed_at: string | null;
+  addenda: { id: number; text: string; author: string | null; created_at: string }[];
+}
+
+export interface ReportTemplate {
+  id: number;
+  name: string;
+  modality: string | null;
+  keywords: string;
+  findings: string;
+  impression: string;
+  active: boolean;
+  suggested?: boolean;
 }
 
 export class ApiError extends Error {

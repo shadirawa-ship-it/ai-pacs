@@ -199,6 +199,14 @@ td.num, th.num { text-align: right; }
 @keyframes pulse { 70% { box-shadow: 0 0 0 10px #ef444400; } 100% { box-shadow: 0 0 0 0 #ef444400; } }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
 
+/* reports */
+.row.spread { justify-content: space-between; margin-top: 0; }
+.addenda { border-top: 1px solid var(--line); margin-top: 6px; }
+.addendum { background: var(--panel2); border-left: 3px solid var(--accent); padding: 6px 10px; border-radius: 0 6px 6px 0; margin: 6px 0; }
+.pre { white-space: pre-wrap; line-height: 1.45; }
+.addendum-form { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.template-form { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+
 /* Account & security */
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .stack label, .login label { display: flex; flex-direction: column; gap: 4px; }

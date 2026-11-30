@@ -88,6 +88,8 @@ class Settings:
     alert_webhook_url: str = os.getenv("ALERT_WEBHOOK_URL", "")
     public_url: str = os.getenv("PUBLIC_URL", "http://localhost:8080").rstrip("/")
 
+    report_institution: str = os.getenv("REPORT_INSTITUTION", "Radiology Department")
+
     max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "2048"))
 
     @property
