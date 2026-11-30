@@ -1,0 +1,102 @@
+# AI PACS - local MVP stack.
+#   cp .env.example .env   (then edit secrets)
+#   docker compose up -d --build
+# Web UI:      http://localhost:8080
+# DICOM C-STORE: AE title ${DICOM_AET:-AIPACS}, port ${DICOM_PORT:-4242}
+
+name: ai-pacs
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pacs
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: pacs
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pacs"]
+      interval: 5s
+      retries: 20
+
+  orthanc:
+    image: orthancteam/orthanc:26.11.0
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${DICOM_PORT:-4242}:4242"          # DICOM (C-STORE / C-FIND / C-MOVE) from modalities
+      # The REST API stays internal. Uncomment for local debugging only:
+      # - "127.0.0.1:8042:8042"
+    environment:
+      ORTHANC__NAME: AI-PACS
+      ORTHANC__DICOM_AET: ${DICOM_AET:-AIPACS}
+      ORTHANC__DICOM_CHECK_CALLED_AET: "false"
+      ORTHANC__DICOM_ALWAYS_ALLOW_STORE: "true"
+      ORTHANC__DICOM_ALWAYS_ALLOW_ECHO: "true"
+      ORTHANC__STORAGE_COMPRESSION: "false"
+      ORTHANC__OVERWRITE_INSTANCES: "false"
+      ORTHANC__AUTHENTICATION_ENABLED: "true"
+      ORTHANC__REMOTE_ACCESS_ALLOWED: "true"
+      ORTHANC__REGISTERED_USERS: '{"${ORTHANC_USER:-pacs-api}": "${ORTHANC_PASSWORD:?set ORTHANC_PASSWORD in .env}"}'
+      ORTHANC__STABLE_AGE: "30"
+      ORTHANC__POSTGRESQL__HOST: db
+      ORTHANC__POSTGRESQL__DATABASE: orthanc
+      ORTHANC__POSTGRESQL__USERNAME: pacs
+      ORTHANC__POSTGRESQL__PASSWORD: ${POSTGRES_PASSWORD}
+      ORTHANC__POSTGRESQL__ENABLE_INDEX: "true"
+      ORTHANC__POSTGRESQL__ENABLE_STORAGE: "false"   # DICOM files live on the volume below
+      DICOM_WEB_PLUGIN_ENABLED: "true"
+      OHIF_PLUGIN_ENABLED: "true"
+      ORTHANC__OHIF__DATA_SOURCE: dicom-web
+      ORTHANC__ORTHANC_EXPLORER_2__ENABLE: "false"
+      VERBOSE_ENABLED: "false"
+    volumes:
+      - orthanc-storage:/var/lib/orthanc/db
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      orthanc:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql+psycopg://pacs:${POSTGRES_PASSWORD}@db:5432/pacs
+      ORTHANC_URL: http://orthanc:8042
+      ORTHANC_USER: ${ORTHANC_USER:-pacs-api}
+      ORTHANC_PASSWORD: ${ORTHANC_PASSWORD}
+      DICOM_AET: ${DICOM_AET:-AIPACS}
+      DICOM_PORT: ${DICOM_PORT:-4242}
+      DICOM_PUBLIC_HOST: ${DICOM_PUBLIC_HOST:-localhost}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.org}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-claude-opus-5-5}
+      AI_MOCK: ${AI_MOCK:-false}
+      AI_MAX_IMAGES: ${AI_MAX_IMAGES:-24}
+    volumes:
+      - api-data:/data
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - api
+      - orthanc
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    environment:
+      ORTHANC_BASIC_AUTH: ${ORTHANC_BASIC_AUTH:?set ORTHANC_BASIC_AUTH in .env (base64 of user:password)}
+
+volumes:
+  db-data:
+  orthanc-storage:
+  api-data:

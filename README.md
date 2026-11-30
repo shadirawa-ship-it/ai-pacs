@@ -1,0 +1,111 @@
+# AI PACS
+
+A web-based Picture Archiving and Communication System for radiology with an
+AI assistant for decision support.
+
+* Receives images from **any DICOM modality**: CT, MRI, ultrasound, cath lab /
+  angiography (XA), X-ray (CR/DX), mammography, nuclear medicine, PET.
+* Archive, index and search studies (patient, ID, accession, date, modality).
+* Browser viewing: a quick stack viewer plus the full **OHIF** diagnostic viewer.
+* **AI assistant (Claude)** drafts a structured read (findings, impression,
+  differential, critical alerts) from de-identified images and answers
+  follow-up questions. Clearly labeled as decision support; a radiologist
+  reviews, edits and signs the report.
+* Roles, audit log, upload (files / folders / ZIP), send to remote DICOM nodes.
+
+![Worklist](docs/screenshots/2-worklist.png)
+![Study with AI assistant](docs/screenshots/3-study-ai.png)
+
+> **Not a medical device.** The AI output is a draft for decision support and
+> may be wrong. Do not use with real patient data until you have completed the
+> production checklist below.
+
+## Quick start
+
+Requirements: Docker with Compose.
+
+```bash
+cp .env.example .env
+# edit .env: change every password/secret, set ADMIN_PASSWORD,
+# and either ANTHROPIC_API_KEY=... or AI_MOCK=true
+docker compose up -d --build
+```
+
+Open http://localhost:8080 and sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
+
+### Load demo studies (synthetic, no real patients)
+
+```bash
+pip install pydicom pynetdicom numpy
+python scripts/generate_demo_dicom.py demo-dicom    # CT, MR, US (+cine), CR, XA (cath), NM
+python scripts/send_dicom.py demo-dicom --host localhost --port 4242 --aet AIPACS
+```
+
+The second command sends them over the DICOM network exactly like a scanner.
+You can also drag the `demo-dicom` folder onto the **Upload** page.
+
+### Connect a real modality
+
+On the scanner, add a DICOM storage destination:
+
+| Setting | Value |
+|---|---|
+| AE Title | `AIPACS` (or `DICOM_AET`) |
+| Host | the server's IP (`DICOM_PUBLIC_HOST`) |
+| Port | `4242` (or `DICOM_PORT`) |
+
+To send studies back to a workstation, register it in **Admin → DICOM nodes**.
+
+## Configuration (.env)
+
+| Variable | Purpose |
+|---|---|
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First admin, created on first start |
+| `POSTGRES_PASSWORD`, `ORTHANC_PASSWORD`, `JWT_SECRET` | Secrets, change them |
+| `ORTHANC_BASIC_AUTH` | base64 of `ORTHANC_USER:ORTHANC_PASSWORD` (used by nginx for the viewer) |
+| `DICOM_AET`, `DICOM_PORT`, `DICOM_PUBLIC_HOST` | DICOM listener shown to modalities |
+| `ANTHROPIC_API_KEY` | Enables the AI assistant |
+| `AI_MODEL` | Defaults to `claude-opus-5-5` |
+| `AI_MOCK` | `true` runs the AI workflow without calling a model (demo) |
+| `AI_MAX_IMAGES` | Images sampled per analysis (default 24) |
+| `COOKIE_SECURE` | `true` when served over HTTPS |
+
+## Roles
+
+| Role | Can |
+|---|---|
+| admin | everything, users, DICOM nodes, audit log, delete studies |
+| radiologist | view, AI assistant, write and sign reports, download, send |
+| technologist | view, upload, send |
+| viewer | view studies and signed reports |
+
+## Development
+
+```bash
+# backend
+cd backend && pip install -r requirements-dev.txt && pytest
+# frontend (proxies /api to a running stack on :8080)
+cd frontend && npm install && npm run dev
+```
+
+Project layout:
+
+```
+backend/    FastAPI app (auth, studies, AI agent, reports, admin)
+frontend/   React + Vite SPA, nginx config
+scripts/    synthetic DICOM generator, C-STORE sender
+deploy/     database init
+docs/       architecture, screenshots
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, the AI
+pipeline, privacy measures and the roadmap.
+
+## Production checklist
+
+- [ ] Serve over HTTPS (reverse proxy or load balancer), set `COOKIE_SECURE=true`
+- [ ] Change every secret in `.env`; never commit `.env`
+- [ ] Restrict which AE titles / IPs may send DICOM (Orthanc `DicomModalities`, firewall)
+- [ ] Backups of the `db-data` and `orthanc-storage` volumes; disk encryption
+- [ ] Data-processing agreement / BAA with the AI provider before sending any patient images
+- [ ] Review local regulations on clinical decision-support software

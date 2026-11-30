@@ -1,0 +1,134 @@
+# AI PACS: architecture and plan
+
+## Goal
+
+A web-based Picture Archiving and Communication System for radiology that
+receives images from every modality in a department (CT, MRI, ultrasound,
+cath lab / angiography, X-ray, mammography, nuclear medicine, PET), stores and
+indexes them, lets clinicians find and view studies in a browser, and offers an
+AI assistant that drafts structured reads for the radiologist to review.
+
+The AI is **decision support**. It never signs, never finalizes, and every
+output is labeled as a draft that a qualified clinician must verify.
+
+## Components
+
+```
+ Modalities (CT, MR, US, XA, CR/DX, NM, ...)
+        │  DICOM C-STORE  (AE AIPACS, port 4242)
+        ▼
+ ┌──────────────┐   index    ┌──────────────┐
+ │   Orthanc    │──────────▶ │  PostgreSQL  │◀─────────┐
+ │ DICOM server │            │  orthanc db  │          │ app db (users,
+ │ + DICOMweb   │            │  pacs db     │          │ reports, AI runs,
+ │ + OHIF       │            └──────────────┘          │ audit log)
+ └──────▲───────┘                                      │
+        │ REST (internal, basic auth)           ┌──────┴──────┐
+        ├───────────────────────────────────────│  API        │── Claude API
+        │                                       │  FastAPI    │   (de-identified
+        │ /ohif, /dicom-web (auth_request)      └──────▲──────┘    images + tags)
+ ┌──────┴────────────────────────────────────────────┐ │ /api
+ │ nginx (web container): React SPA + reverse proxy  │─┘
+ └──────────────────────▲────────────────────────────┘
+                        │ HTTPS (terminate TLS here or upstream)
+                     Browser
+```
+
+| Service | Role |
+|---|---|
+| **orthanc** | DICOM listener (C-STORE/C-FIND/C-MOVE/C-ECHO), storage, DICOMweb (QIDO-RS, WADO-RS, STOW-RS), rendering of previews, OHIF viewer plugin. Its REST API is not published outside the Docker network. |
+| **db** | PostgreSQL 16. Database `orthanc` holds the DICOM index; database `pacs` holds the application data. DICOM files themselves live on the `orthanc-storage` volume. |
+| **api** | FastAPI. Authentication and roles, worklist search, upload (DICOM and ZIP), study send to remote nodes, reports with sign-off, audit log, and the AI agent. |
+| **web** | nginx serving the React app. Proxies `/api` to the API and gates `/ohif` and `/dicom-web` with `auth_request`, so the viewer only works for signed-in users. |
+
+## Image ingest
+
+1. **DICOM network (primary).** Each scanner is configured with AE title
+   `AIPACS`, the server's IP and port `4242`. Orthanc accepts C-STORE from any
+   AE by default (`DICOM_ALWAYS_ALLOW_STORE`); lock this down per site.
+2. **Browser upload.** Technologists can drag in files, folders or ZIP archives
+   (CD/DVD imports).
+3. **DICOMweb STOW-RS** at `/dicom-web/studies` for systems that push over HTTP.
+
+All modality types are stored as received, including multi-frame objects
+(ultrasound cine loops, XA runs, NM). Remote nodes (workstations, other PACS)
+can be registered in Admin → DICOM nodes and studies sent to them.
+
+## Viewing
+
+* **Quick viewer** in the study page: series thumbnails, scroll by wheel or
+  keyboard, cine frames, invert, zoom. It uses server-rendered 8-bit previews
+  and is meant for triage.
+* **OHIF viewer** ("Open full viewer"): diagnostic-grade tools (windowing,
+  measurements, MPR, hanging protocols) over DICOMweb, served by Orthanc's OHIF
+  plugin behind the same login.
+
+## AI agent
+
+Flow for **Run AI analysis**:
+
+1. **Select images.** Up to `AI_MAX_IMAGES` (default 24) frames, spread evenly
+   across the study's image series (skipping SR, PR, KO, SEG, RT objects). For
+   cine/multi-frame objects frames are sampled within the object.
+2. **De-identify.** Images are rendered by Orthanc with the scanner's default
+   windowing, downscaled to 1024 px, and for modalities that often burn
+   demographics into pixels (US, XA, RF, ES, SC, OT) the top band is blacked
+   out. Metadata is an allow-list of technical tags plus age (90+ bucketed)
+   and sex. Names, IDs, dates, institution and accession never leave. The
+   clinician's free-text question is scrubbed for names, dates, numbers,
+   emails and ID patterns.
+3. **Call Claude** (`claude-opus-5-5`, effort `high`) with a radiology
+   decision-support system prompt and a strict JSON schema: exam summary,
+   image quality, findings (location, severity, confidence, image references),
+   impression, differential, recommendations, critical alert, limitations.
+   Server-side refusal fallback is enabled.
+4. **Store and show.** The result is saved with model, token usage and request
+   id. The UI shows a decision-support banner, highlights critical alerts in
+   the worklist, and links each finding to the referenced image.
+5. **Follow-up chat.** The clinician can ask questions about the study; the
+   same image context (prompt-cached) plus the draft is sent, answers stream
+   back.
+6. **Report.** "Copy draft into report" inserts the AI text, marked as a
+   draft, into the report editor. Only a radiologist/admin can sign, and the
+   report records that it was AI-assisted.
+
+`AI_MOCK=true` runs the full pipeline without calling a model, for demos.
+
+### Known AI limitations (by design, documented to users)
+
+* Sampled 8-bit renders, not full-fidelity volumes; no windowing control, no
+  measurements, no priors comparison.
+* General-purpose multimodal model, not an FDA/CE-cleared device. Outputs can
+  be wrong. It is positioned for education, triage assistance and drafting.
+
+## Security and privacy
+
+* Login with bcrypt-hashed passwords, JWT in an httpOnly SameSite=Strict
+  cookie. Roles: `admin`, `radiologist`, `technologist`, `viewer`.
+* Every login, study view, upload, download, delete, send, AI request, report
+  save and sign is written to the audit log (Admin → Audit log).
+* Orthanc's REST API is internal only; nginx injects its credentials only after
+  the user's session is verified.
+* Before real patient data: put the web port behind TLS (`COOKIE_SECURE=true`),
+  change every secret, restrict DICOM AEs, enable disk encryption and backups,
+  and sign a BAA with your AI provider (or keep `AI_MOCK`/AI disabled).
+
+## Roadmap
+
+**Phase 1 (this MVP):** ingest, archive, search, quick + OHIF viewers, upload,
+AI draft read + chat, reports with sign-off, users/roles, audit, DICOM nodes.
+
+**Phase 2:**
+* Modality worklist (MWL) and HL7/FHIR orders from the RIS/HIS.
+* Prior-study comparison in the AI context; multiple window presets for CT
+  (lung, bone, brain) and MIP for angiography.
+* Automatic AI triage on arrival (Orthanc "stable study" event → queue →
+  worklist priority), with critical-alert notifications.
+* Report templates per modality, addenda, PDF export, DICOM SR output.
+* SSO (OIDC/SAML), MFA, per-site access rules.
+
+**Phase 3:**
+* Storage tiers / lifecycle (S3-compatible object storage plugin), HA Orthanc.
+* Dedicated, regulated models for specific tasks (e.g. ICH, PE, nodule
+  detection) alongside the general assistant.
+* Teaching-file and IR procedure logging integration.
