@@ -8,8 +8,9 @@ from sqlalchemy import select
 
 from .auth import hash_password
 from .config import settings
-from .db import Base, SessionLocal, engine
+from .db import Base, SessionLocal, add_missing_columns, engine
 from .models import User
+from .ai import triage
 from .routers import admin, ai, auth, reports, studies
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -18,6 +19,8 @@ log = logging.getLogger("pacs")
 
 def startup() -> None:
     Base.metadata.create_all(engine)
+    for col in add_missing_columns():
+        log.info("Added column %s", col)
     if settings.jwt_secret.startswith("dev-only"):
         log.warning("JWT_SECRET is not set; using an insecure development secret")
     with SessionLocal() as db:
@@ -34,7 +37,10 @@ def startup() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     startup()
+    if settings.auto_triage and settings.ai_enabled:
+        triage.start()
     yield
+    triage.stop()
 
 
 app = FastAPI(title="AI PACS API", version="0.1.0", docs_url="/api/docs",

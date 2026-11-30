@@ -58,13 +58,22 @@ def _attach_status(db: Session, studies: list[dict]) -> list[dict]:
     reports = {r.study_id: r.status for r in db.scalars(select(Report).where(Report.study_id.in_(ids)))}
     latest = (select(AIAnalysis.study_id, func.max(AIAnalysis.id).label("mid"))
               .where(AIAnalysis.study_id.in_(ids)).group_by(AIAnalysis.study_id).subquery())
-    ai_rows = db.execute(select(AIAnalysis.study_id, AIAnalysis.status, AIAnalysis.result)
+    ai_rows = db.execute(select(AIAnalysis.study_id, AIAnalysis.status, AIAnalysis.critical,
+                                AIAnalysis.alert_ack_at, AIAnalysis.trigger)
                          .join(latest, AIAnalysis.id == latest.c.mid)).all()
-    ai = {sid: (st, (res or {}).get("critical_alert", False)) for sid, st, res in ai_rows}
+    ai = {sid: (st, bool(crit), ack is not None, trig or "manual")
+          for sid, st, crit, ack, trig in ai_rows}
     for s in studies:
         s["report_status"] = reports.get(s["id"])
-        s["ai_status"], s["ai_critical"] = ai.get(s["id"], (None, False))
+        (s["ai_status"], s["ai_critical"], s["ai_alert_acknowledged"],
+         s["ai_trigger"]) = ai.get(s["id"], (None, False, False, None))
     return studies
+
+
+def priority_key(s: dict) -> tuple:
+    """Unacknowledged AI critical alerts first, then unsigned studies, then newest."""
+    unacked_critical = s.get("ai_critical") and not s.get("ai_alert_acknowledged")
+    return (0 if unacked_critical else 1, 0 if s.get("report_status") != "final" else 1)
 
 
 @router.get("/studies")
@@ -73,6 +82,7 @@ def search_studies(
     patient_name: str = "", patient_id: str = "", accession: str = "", description: str = "",
     modality: str = "", date_from: str = "", date_to: str = "",
     limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
+    sort: str = Query("date", pattern="^(date|priority)$"),
 ):
     q: dict[str, str] = {}
     if patient_name:
@@ -95,7 +105,10 @@ def search_studies(
     results = orthanc.find_studies(q, limit=limit, since=offset)
     studies = [study_summary(s) for s in results]
     studies.sort(key=lambda s: (s["study_date"], s["study_time"]), reverse=True)
-    return _attach_status(db, studies)
+    studies = _attach_status(db, studies)
+    if sort == "priority":
+        studies.sort(key=priority_key)  # stable: keeps newest-first within each group
+    return studies
 
 
 @router.get("/studies/{study_id}")

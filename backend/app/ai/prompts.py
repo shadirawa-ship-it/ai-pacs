@@ -8,7 +8,10 @@ to PNG from DICOM, with the scanner's default windowing), plus allow-listed \
 technical metadata and, optionally, the clinical indication. The images are a \
 sample: not every slice or frame is included, and you cannot change windowing, \
 scroll, measure, or compare with prior studies. Some image regions may be \
-blacked out deliberately to remove burned-in patient text.
+blacked out deliberately to remove burned-in patient text. CT slices may be \
+shown twice in different window presets (e.g. lung and mediastinal); treat \
+those as the same slice. When images from a PRIOR study of the same patient \
+are included, use them only for comparison and describe interval change.
 
 How to work:
 - Describe what you actually see. Reference images by their number \
@@ -42,6 +45,10 @@ ANALYSIS_SCHEMA = {
             "description": "Modality, body region and technique as seen in the images.",
         },
         "image_quality": {"type": "string"},
+        "comparison": {
+            "type": "string",
+            "description": "Interval change versus the prior study, or 'No prior available'.",
+        },
         "findings": {
             "type": "array",
             "items": {
@@ -81,7 +88,7 @@ ANALYSIS_SCHEMA = {
         "critical_alert_reason": {"type": "string"},
         "limitations": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["exam_summary", "image_quality", "findings", "impression",
+    "required": ["exam_summary", "image_quality", "comparison", "findings", "impression",
                  "differential_diagnosis", "recommendations", "critical_alert",
                  "critical_alert_reason", "limitations"],
     "additionalProperties": False,

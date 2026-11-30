@@ -97,8 +97,8 @@ def new_study(desc, days_ago, n):
             "desc": desc, "acc": f"ACC{d.strftime('%y%m%d')}{n:03d}"}
 
 
-def ct_chest(out, rng, nodule=True):
-    p, st = PATIENTS[0], new_study("CT CHEST WITH CONTRAST", 1, 1)
+def ct_chest(out, rng, nodule_r=6, days_ago=1, n=1, reason="Follow-up of right lung nodule. Cough."):
+    p, st = PATIENTS[0], new_study("CT CHEST WITH CONTRAST", days_ago, n)
     se = {"uid": generate_uid(), "num": 2, "desc": "AX 2.5mm SOFT TISSUE", "body": "CHEST"}
     n, size = 40, 256
     for z in range(n):
@@ -108,8 +108,8 @@ def ct_chest(out, rng, nodule=True):
             img[ellipse(img.shape, 120, cx, 60 - abs(z - 20), 38)] = -850  # lungs
         img[ellipse(img.shape, 200, 128, 16, 16)] = 700  # spine
         img[ellipse(img.shape, 150, 140, 14, 14)] = 180  # aorta (contrast)
-        if nodule and 14 <= z <= 18:
-            img[ellipse(img.shape, 100, 70, 6, 6)] = 30  # right lung nodule
+        if nodule_r and 14 <= z <= 18:
+            img[ellipse(img.shape, 100, 70, nodule_r, nodule_r)] = 30  # right lung nodule
         img = img + rng.normal(0, 12, img.shape).astype(np.int16)
         ds = base_ds(p, st, se, "CT", "CT", z + 1)
         ds.SliceThickness, ds.KVP, ds.PixelSpacing = "2.5", "120", ["1.4", "1.4"]
@@ -119,8 +119,14 @@ def ct_chest(out, rng, nodule=True):
         ds.RescaleIntercept, ds.RescaleSlope = 0, 1
         ds.WindowCenter, ds.WindowWidth = -600, 1500  # lung window
         ds.ContrastBolusAgent = "IODINATED"
+        ds.ReasonForStudy = reason
         set_pixels(ds, img)
         save(ds, out, z)
+
+
+def ct_chest_prior(out, rng):
+    """Same patient, about 13 months earlier, smaller nodule: exercises prior comparison."""
+    ct_chest(out, rng, nodule_r=3, days_ago=400, n=7, reason="Incidental lung nodule on outside X-ray.")
 
 
 def mr_brain(out, rng):
@@ -255,7 +261,7 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=7)
     args = ap.parse_args()
     rng = np.random.default_rng(args.seed)
-    for fn in (ct_chest, mr_brain, us_abdomen, cr_chest, xa_cath, nm_bone):
+    for fn in (ct_chest, ct_chest_prior, mr_brain, us_abdomen, cr_chest, xa_cath, nm_bone):
         fn(os.path.join(args.out, fn.__name__), rng)
         print(f"generated {fn.__name__}")
     print(f"done -> {args.out}")

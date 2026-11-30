@@ -9,11 +9,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..ai import agent
+from .. import orthanc
+from ..ai import agent, service, triage
 from ..auth import audit, current_user, require_roles
 from ..config import settings
 from ..db import SessionLocal, get_db
-from ..models import AIAnalysis, ChatMessage, User
+from ..models import AIAnalysis, ChatMessage, User, utcnow
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
 log = logging.getLogger("pacs.ai")
@@ -33,7 +34,9 @@ def analysis_out(a: AIAnalysis) -> dict:
     return {"id": a.id, "study_id": a.study_id, "status": a.status, "model": a.model,
             "created_at": a.created_at.isoformat(), "created_by": a.created_by,
             "clinical_question": a.clinical_question, "result": a.result, "images": a.images,
-            "error": a.error, "disclaimer": DISCLAIMER,
+            "error": a.error, "disclaimer": DISCLAIMER, "trigger": a.trigger or "manual",
+            "prior_study_id": a.prior_study_id, "critical": bool(a.critical),
+            "alert_acknowledged": a.alert_ack_at is not None,
             "usage": {"input_tokens": a.input_tokens, "output_tokens": a.output_tokens}}
 
 
@@ -41,42 +44,63 @@ def analysis_out(a: AIAnalysis) -> dict:
 def ai_status(user: User = Depends(current_user)):
     return {"enabled": settings.ai_enabled, "mock": settings.ai_mock,
             "model": "mock" if settings.ai_mock else settings.ai_model,
-            "max_images": settings.ai_max_images, "disclaimer": DISCLAIMER}
+            "max_images": settings.ai_max_images, "disclaimer": DISCLAIMER,
+            "auto_triage": triage.status()}
 
 
 class AnalyzeIn(BaseModel):
     clinical_question: str | None = Field(default=None, max_length=2000)
+    include_prior: bool = True
 
 
 @router.post("/studies/{study_id}/analyze")
 def analyze_study(study_id: str, body: AnalyzeIn, request: Request, db: Session = Depends(get_db),
                   user: User = Depends(require_roles(*AI_ROLES))):
     _require_ai()
-    a = AIAnalysis(study_id=study_id, created_by=user.id, status="pending",
-                   model="mock" if settings.ai_mock else settings.ai_model,
-                   clinical_question=body.clinical_question)
-    db.add(a)
-    db.commit()
-    audit(db, request, user, "ai.analyze", "study", study_id, {"analysis_id": a.id})
+    audit(db, request, user, "ai.analyze", "study", study_id)
     try:
-        out = agent.analyze(study_id, body.clinical_question)
+        a = service.run_analysis(db, study_id, body.clinical_question, user.id,
+                                 include_prior=body.include_prior)
     except agent.AIError as e:
-        a.status, a.error = "failed", str(e)
-        db.commit()
         raise HTTPException(502, str(e)) from e
     except HTTPException:
-        a.status, a.error = "failed", "archive error"
-        db.commit()
         raise
-    except Exception as e:  # keep the record consistent
-        log.exception("AI analysis failed")
-        a.status, a.error = "failed", "internal error"
-        db.commit()
+    except Exception as e:
         raise HTTPException(500, "AI analysis failed") from e
-    a.status, a.result, a.images = "complete", out["result"], out["images"]
-    a.model, a.request_id = out["model"], out["request_id"]
-    a.input_tokens, a.output_tokens = out["usage"]
-    db.commit()
+    return analysis_out(a)
+
+
+@router.get("/alerts")
+def critical_alerts(db: Session = Depends(get_db), user: User = Depends(require_roles(*AI_ROLES))):
+    """Unacknowledged critical AI alerts, newest first."""
+    rows = db.scalars(select(AIAnalysis).where(AIAnalysis.critical.is_(True),
+                                               AIAnalysis.alert_ack_at.is_(None))
+                      .order_by(AIAnalysis.id.desc()).limit(50))
+    out = []
+    for a in rows:
+        try:
+            st = orthanc.study(a.study_id)
+        except HTTPException:
+            continue  # study deleted
+        p, t = st.get("PatientMainDicomTags", {}), st.get("MainDicomTags", {})
+        out.append({"analysis_id": a.id, "study_id": a.study_id, "created_at": a.created_at.isoformat(),
+                    "trigger": a.trigger or "manual",
+                    "reason": (a.result or {}).get("critical_alert_reason", ""),
+                    "patient_name": p.get("PatientName", "").replace("^", " ").strip(),
+                    "description": t.get("StudyDescription", "")})
+    return out
+
+
+@router.post("/analyses/{analysis_id}/acknowledge")
+def acknowledge_alert(analysis_id: int, request: Request, db: Session = Depends(get_db),
+                      user: User = Depends(require_roles(*AI_ROLES))):
+    a = db.get(AIAnalysis, analysis_id)
+    if not a:
+        raise HTTPException(404, "Analysis not found")
+    if a.alert_ack_at is None:
+        a.alert_ack_by, a.alert_ack_at = user.id, utcnow()
+        db.commit()
+        audit(db, request, user, "ai.alert_ack", "study", a.study_id, {"analysis_id": a.id})
     return analysis_out(a)
 
 
@@ -119,9 +143,11 @@ def chat(study_id: str, body: ChatIn, request: Request, db: Session = Depends(ge
     def events():
         parts: list[str] = []
         try:
-            for chunk in agent.chat_stream(study_id, history, latest.result if latest else None):
-                parts.append(chunk)
-                yield f"data: {json.dumps({'type': 'delta', 'text': chunk})}\n\n"
+            with SessionLocal() as s2:
+                for chunk in agent.chat_stream(study_id, history, latest.result if latest else None,
+                                               prior_lookup=service.prior_report_lookup(s2)):
+                    parts.append(chunk)
+                    yield f"data: {json.dumps({'type': 'delta', 'text': chunk})}\n\n"
             yield f"data: {json.dumps({'type': 'done'})}\n\n"
         except agent.AIError as e:
             yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"

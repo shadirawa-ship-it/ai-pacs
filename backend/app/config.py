@@ -50,6 +50,16 @@ class Settings:
     ai_mask_top_fraction: float = float(os.getenv("AI_MASK_TOP_FRACTION", "0.10"))
     ai_cache_dir: str = os.getenv("AI_CACHE_DIR", "/data/ai-cache")
 
+    # Automatic triage: analyze studies when they become stable in the archive
+    auto_triage: bool = _bool("AUTO_TRIAGE", False)
+    auto_triage_modalities: list[str] = field(
+        default_factory=lambda: _list("AUTO_TRIAGE_MODALITIES", "CT,MR,CR,DX,US,XA,NM,PT,MG,RF")
+    )
+    auto_triage_poll_seconds: int = int(os.getenv("AUTO_TRIAGE_POLL_SECONDS", "10"))
+    ai_prior_max_images: int = int(os.getenv("AI_PRIOR_MAX_IMAGES", "8"))
+    alert_webhook_url: str = os.getenv("ALERT_WEBHOOK_URL", "")
+    public_url: str = os.getenv("PUBLIC_URL", "http://localhost:8080").rstrip("/")
+
     max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "2048"))
 
     @property

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, del, post, streamChat, type AIImage, type Analysis, type ChatMsg } from "../api";
 
 interface Props {
@@ -18,6 +19,7 @@ export default function AIPanel({ studyId, onShowImage, onUseInReport }: Props) 
   const [status, setStatus] = useState<AIStatus | null>(null);
   const [analyses, setAnalyses] = useState<Analysis[]>([]);
   const [question, setQuestion] = useState("");
+  const [includePrior, setIncludePrior] = useState(true);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   const [chat, setChat] = useState<ChatMsg[]>([]);
@@ -41,13 +43,20 @@ export default function AIPanel({ studyId, onShowImage, onUseInReport }: Props) 
     setRunning(true);
     setError("");
     try {
-      const a = await post<Analysis>(`/api/ai/studies/${studyId}/analyze`, { clinical_question: question || null });
+      const a = await post<Analysis>(`/api/ai/studies/${studyId}/analyze`, { clinical_question: question || null, include_prior: includePrior });
       setAnalyses([a, ...analyses]);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setRunning(false);
     }
+  }
+
+  async function acknowledge() {
+    if (!latest) return;
+    const a = await post<Analysis>(`/api/ai/analyses/${latest.id}/acknowledge`);
+    setAnalyses(analyses.map((x) => (x.id === a.id ? a : x)));
+    window.dispatchEvent(new Event("pacs:alerts-changed"));
   }
 
   async function send(e: React.FormEvent) {
@@ -106,6 +115,10 @@ export default function AIPanel({ studyId, onShowImage, onUseInReport }: Props) 
           rows={2}
           maxLength={2000}
         />
+        <label className="inline small">
+          <input type="checkbox" checked={includePrior} onChange={(e) => setIncludePrior(e.target.checked)} />
+          Compare with the patient's most relevant prior study (if any)
+        </label>
         <button onClick={run} disabled={running}>
           {running ? "Analyzing… (can take 1–3 min)" : latest ? "Re-run AI analysis" : "Run AI analysis"}
         </button>
@@ -117,14 +130,30 @@ export default function AIPanel({ studyId, onShowImage, onUseInReport }: Props) 
           {r.critical_alert && (
             <div className="critical-box">
               <strong>Possible critical finding, needs immediate human review:</strong> {r.critical_alert_reason}
+              <div className="row">
+                {latest.alert_acknowledged ? (
+                  <span className="tiny">Acknowledged</span>
+                ) : (
+                  <button className="ghost sm" onClick={acknowledge}>Acknowledge alert</button>
+                )}
+              </div>
             </div>
           )}
           <div className="meta tiny muted">
-            {latest.model} · {new Date(latest.created_at).toLocaleString()} · {latest.images?.length ?? 0} images sampled
+            {latest.model} · {new Date(latest.created_at).toLocaleString()}
+            {latest.trigger === "auto" && " · automatic triage on arrival"} · {latest.images?.filter((i) => !i.prior).length ?? 0} images sampled
+            {latest.prior_study_id && <> · compared with <Link to={`/studies/${latest.prior_study_id}`}>prior study</Link></>}
           </div>
+          {latest.clinical_question && <p className="small muted">Indication used: {latest.clinical_question}</p>}
           <h4>Exam</h4>
           <p>{r.exam_summary}</p>
           <p className="muted small">Quality: {r.image_quality}</p>
+          {r.comparison && (
+            <>
+              <h4>Comparison</h4>
+              <p>{r.comparison}</p>
+            </>
+          )}
 
           <h4>Findings</h4>
           {r.findings.length === 0 && <p className="muted">No findings listed.</p>}
@@ -141,11 +170,17 @@ export default function AIPanel({ studyId, onShowImage, onUseInReport }: Props) 
                 <div className="refs">
                   {f.image_refs.map((n) => {
                     const img = imgByIndex(n);
-                    return img ? (
-                      <button key={n} className="ghost sm" onClick={() => onShowImage(img)} title={`${img.series_description} ${img.position}`}>
+                    if (!img) return null;
+                    const title = `${img.prior ? "PRIOR · " : ""}${img.series_description} ${img.position}${img.window ? ` · ${img.window} window` : ""}`;
+                    return img.prior && latest.prior_study_id ? (
+                      <Link key={n} className="button ghost sm" to={`/studies/${latest.prior_study_id}`} title={title}>
+                        Prior image {n}
+                      </Link>
+                    ) : (
+                      <button key={n} className="ghost sm" onClick={() => onShowImage(img)} title={title}>
                         Image {n}
                       </button>
-                    ) : null;
+                    );
                   })}
                 </div>
               )}
