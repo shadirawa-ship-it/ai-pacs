@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import io
+import logging
+import os
 import re
 import zipfile
 
@@ -14,9 +16,12 @@ from .. import orthanc
 from ..auth import audit, current_user, require_roles
 from ..config import settings
 from ..db import get_db
-from ..models import AIAnalysis, Report, User
+from ..models import AIAnalysis, ChatMessage, Report, User
 
 router = APIRouter(prefix="/api", tags=["studies"])
+log = logging.getLogger("pacs.studies")
+MAX_ZIP_ENTRIES = 50_000
+MAX_ZIP_RATIO = 200  # compressed-to-uncompressed ratio above this looks like a zip bomb
 
 _DATE = re.compile(r"^\d{8}$")
 
@@ -78,9 +83,12 @@ def priority_key(s: dict) -> tuple:
 
 @router.get("/studies")
 def search_studies(
+    request: Request,
     db: Session = Depends(get_db), user: User = Depends(current_user),
-    patient_name: str = "", patient_id: str = "", accession: str = "", description: str = "",
-    modality: str = "", date_from: str = "", date_to: str = "",
+    patient_name: str = Query("", max_length=128), patient_id: str = Query("", max_length=64),
+    accession: str = Query("", max_length=64), description: str = Query("", max_length=128),
+    modality: str = Query("", max_length=64), date_from: str = Query("", max_length=8),
+    date_to: str = Query("", max_length=8),
     limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
     sort: str = Query("date", pattern="^(date|priority)$"),
 ):
@@ -108,6 +116,9 @@ def search_studies(
     studies = _attach_status(db, studies)
     if sort == "priority":
         studies.sort(key=priority_key)  # stable: keeps newest-first within each group
+    if q and not request.headers.get("x-pacs-background"):  # patient lookups are PHI queries
+        audit(db, request, user, "study.search", None, None,
+              {"filters": {k: v for k, v in q.items()}, "results": len(studies)})
     return studies
 
 
@@ -146,7 +157,7 @@ def instance_preview(instance_id: str, frame: int = Query(0, ge=0),
                      user: User = Depends(current_user)):
     data, ctype = orthanc.get_bytes(f"/instances/{instance_id}/frames/{frame}/preview")
     return Response(content=data, media_type=ctype,
-                    headers={"Cache-Control": "private, max-age=3600"})
+                    headers={"Cache-Control": "private, max-age=600"})
 
 
 @router.get("/instances/{instance_id}/tags")
@@ -181,18 +192,31 @@ async def upload(request: Request, files: list[UploadFile] = File(...),
         if r.get("ParentStudy"):
             results["studies"].add(r["ParentStudy"])
 
+    total = 0
     for f in files:
-        data = await f.read()
-        if len(data) > limit:
+        data = await f.read(limit + 1)
+        total += len(data)
+        if len(data) > limit or total > limit:
             results["failed"] += 1
-            results["errors"].append(f"{f.filename}: larger than {settings.max_upload_mb} MB")
+            results["errors"].append(f"{f.filename}: upload larger than {settings.max_upload_mb} MB")
             continue
         if zipfile.is_zipfile(io.BytesIO(data)):
-            with zipfile.ZipFile(io.BytesIO(data)) as zf:
-                for info in zf.infolist():
-                    if info.is_dir() or info.file_size == 0 or "__MACOSX" in info.filename:
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as zf:
+                    infos = [i for i in zf.infolist()
+                             if not i.is_dir() and i.file_size and "__MACOSX" not in i.filename]
+                    unpacked = sum(i.file_size for i in infos)
+                    if len(infos) > MAX_ZIP_ENTRIES or unpacked > limit or \
+                            any(i.compress_size and i.file_size / i.compress_size > MAX_ZIP_RATIO
+                                for i in infos):
+                        results["failed"] += 1
+                        results["errors"].append(f"{f.filename}: archive too large or suspicious")
                         continue
-                    store(info.filename, zf.read(info))
+                    for info in infos:
+                        store(info.filename, zf.read(info))
+            except (zipfile.BadZipFile, RuntimeError, NotImplementedError):
+                results["failed"] += 1
+                results["errors"].append(f"{f.filename}: unreadable or encrypted zip")
         else:
             store(f.filename or "file", data)
 
@@ -208,7 +232,7 @@ def download_study(study_id: str, request: Request, db: Session = Depends(get_db
                    user: User = Depends(require_roles("admin", "radiologist"))):
     audit(db, request, user, "study.download", "study", study_id)
     c = orthanc.client()
-    req = c.build_request("GET", f"/studies/{study_id}/archive")
+    req = c.build_request("GET", orthanc.safe_path(f"/studies/{study_id}/archive"))
     resp = c.send(req, stream=True)
     if resp.status_code != 200:
         resp.close()
@@ -223,9 +247,37 @@ def delete_study(study_id: str, request: Request, db: Session = Depends(get_db),
                  user: User = Depends(require_roles("admin"))):
     s = study_summary(orthanc.study(study_id))
     orthanc.delete(f"/studies/{study_id}")
+    purged = purge_derived_data(db, study_id)
     audit(db, request, user, "study.delete", "study", study_id,
-          {"study_uid": s["study_uid"], "accession": s["accession"]})
+          {"study_uid": s["study_uid"], "accession": s["accession"], "purged": purged})
     return {"ok": True}
+
+
+def purge_derived_data(db: Session, study_id: str) -> dict:
+    """Remove data derived from a deleted study (AI analyses, AI chat, cached
+    de-identified renders). Signed reports are kept: they are part of the legal
+    medical record and fall under the retention policy, not study deletion."""
+    analyses = list(db.scalars(select(AIAnalysis).where(AIAnalysis.study_id == study_id)))
+    instance_ids = {img.get("instance_id") for a in analyses for img in (a.images or [])
+                    if isinstance(img, dict)}
+    chats = list(db.scalars(select(ChatMessage).where(ChatMessage.study_id == study_id)))
+    for row in analyses + chats:
+        db.delete(row)
+    draft = db.scalar(select(Report).where(Report.study_id == study_id, Report.status != "final"))
+    if draft:
+        db.delete(draft)
+    db.commit()
+    removed = 0
+    if os.path.isdir(settings.ai_cache_dir):
+        for name in os.listdir(settings.ai_cache_dir):
+            if name.split("_")[0] in instance_ids:
+                try:
+                    os.remove(os.path.join(settings.ai_cache_dir, name))
+                    removed += 1
+                except OSError:
+                    pass
+    return {"ai_analyses": len(analyses), "chat_messages": len(chats),
+            "draft_report": bool(draft), "cached_images": removed}
 
 
 class SendIn(BaseModel):

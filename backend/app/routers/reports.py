@@ -39,8 +39,12 @@ def addendum_out(a: ReportAddendum, db: Session) -> dict:
 
 
 @router.get("/{study_id}")
-def get_report(study_id: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
-    return report_out(db.scalar(select(Report).where(Report.study_id == study_id)), db)
+def get_report(study_id: str, request: Request, db: Session = Depends(get_db),
+               user: User = Depends(current_user)):
+    r = db.scalar(select(Report).where(Report.study_id == study_id))
+    if r is not None:
+        audit(db, request, user, "report.view", "study", study_id, {"report_id": r.id})
+    return report_out(r, db)
 
 
 class ReportIn(BaseModel):

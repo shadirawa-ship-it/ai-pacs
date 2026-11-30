@@ -39,8 +39,16 @@ docker compose up -d --build
 ```
 
 Open http://localhost:8080 and sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
+You are asked to choose a new password at first sign-in. For a real deployment
+(HTTPS, DICOM TLS, MFA, production checks) follow [docs/SECURITY.md](docs/SECURITY.md).
 
 ### Load demo studies (synthetic, no real patients)
+
+Only registered DICOM nodes may send images. First add the demo sender in
+**Admin → DICOM nodes**: name `DEMO`, AE title `DEMO_MODALITY`, host = the IP the
+PACS sees your machine as (for Docker Desktop / Linux usually the Docker bridge
+gateway, e.g. `172.17.0.1`; the Orthanc log prints the rejected IP), port `104`.
+Or, for a quick local demo only, set `DICOM_ALLOW_ANY_SENDER=true`.
 
 ```bash
 pip install pydicom pynetdicom numpy
@@ -48,7 +56,7 @@ python scripts/generate_demo_dicom.py demo-dicom    # CT (+ a prior), MR, US (+c
 python scripts/send_dicom.py demo-dicom --host localhost --port 4242 --aet AIPACS
 ```
 
-The second command sends them over the DICOM network exactly like a scanner.
+The last command sends them over the DICOM network exactly like a scanner.
 You can also drag the `demo-dicom` folder onto the **Upload** page.
 
 ### Connect a real modality
@@ -61,7 +69,10 @@ On the scanner, add a DICOM storage destination:
 | Host | the server's IP (`DICOM_PUBLIC_HOST`) |
 | Port | `4242` (or `DICOM_PORT`) |
 
-To send studies back to a workstation, register it in **Admin → DICOM nodes**.
+Then register the scanner in **Admin → DICOM nodes** (its AE title and IP
+address); unregistered senders are refused. Workstations you send studies to are
+registered the same way. With the TLS overlay, modalities connect with DICOM TLS
+on port `2762` using a client certificate (see [docs/SECURITY.md](docs/SECURITY.md)).
 
 ## Configuration (.env)
 
@@ -69,6 +80,13 @@ To send studies back to a workstation, register it in **Admin → DICOM nodes**.
 |---|---|
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First admin, created on first start |
 | `POSTGRES_PASSWORD`, `ORTHANC_PASSWORD`, `JWT_SECRET` | Secrets, change them |
+| `ENVIRONMENT` | `production` turns on fail-closed security checks |
+| `FIELD_ENCRYPTION_KEY` | Encrypts MFA secrets in the database |
+| `MFA_REQUIRED`, `SESSION_IDLE_MINUTES`, `SESSION_HOURS` | Two-step sign-in policy, automatic logoff, session lifetime |
+| `PASSWORD_MIN_LENGTH`, `LOGIN_MAX_FAILURES`, `LOCKOUT_MINUTES` | Password policy and lockout |
+| `DICOM_ALLOW_ANY_SENDER` | Accept DICOM from unregistered nodes (demo only, default `false`) |
+| `AI_BAA_CONFIRMED` | Confirms a BAA/DPA with the AI provider; required for real AI calls in production |
+| `AUDIT_SYSLOG_HOST`, `AUDIT_SYSLOG_PORT`, `AUDIT_SYSLOG_TLS` | Forward audit events (IHE ATNA, syslog over TLS) |
 | `ORTHANC_BASIC_AUTH` | base64 of `ORTHANC_USER:ORTHANC_PASSWORD` (used by nginx for the viewer) |
 | `DICOM_AET`, `DICOM_PORT`, `DICOM_PUBLIC_HOST` | DICOM listener shown to modalities |
 | `ANTHROPIC_API_KEY` | Enables the AI assistant |
@@ -106,19 +124,23 @@ Project layout:
 ```
 backend/    FastAPI app (auth, studies, AI agent, reports, admin)
 frontend/   React + Vite SPA, nginx config
-scripts/    synthetic DICOM generator, C-STORE sender
-deploy/     database init
+scripts/    synthetic DICOM generator, C-STORE sender, certificates, encrypted backup/restore
+deploy/     database init, certificates (generated, not committed)
 docs/       architecture, screenshots
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, the AI
 pipeline, privacy measures and the roadmap.
 
-## Production checklist
+## Security and compliance
 
-- [ ] Serve over HTTPS (reverse proxy or load balancer), set `COOKIE_SECURE=true`
-- [ ] Change every secret in `.env`; never commit `.env`
-- [ ] Restrict which AE titles / IPs may send DICOM (Orthanc `DicomModalities`, firewall)
-- [ ] Backups of the `db-data` and `orthanc-storage` volumes; disk encryption
-- [ ] Data-processing agreement / BAA with the AI provider before sending any patient images
-- [ ] Review local regulations on clinical decision-support software
+- [docs/SECURITY.md](docs/SECURITY.md): the security controls and the production
+  deployment guide (HTTPS, DICOM TLS, MFA, secrets, backups, monitoring).
+- [docs/COMPLIANCE.md](docs/COMPLIANCE.md): HIPAA Security Rule, GDPR, OWASP
+  ASVS / Top 10, DICOM / IHE ATNA checklist, including what your organization
+  still has to do (software alone cannot make a deployment "compliant").
+- [SECURITY.md](SECURITY.md): how to report a vulnerability.
+
+Short version for production: `ENVIRONMENT=production` with
+`docker-compose.tls.yml`. The API then refuses to start with example secrets,
+plain-HTTP cookies, MFA off or AI mock mode.
