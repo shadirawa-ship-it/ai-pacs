@@ -87,6 +87,7 @@ services:
       AUTO_TRIAGE_MODALITIES: ${AUTO_TRIAGE_MODALITIES:-CT,MR,CR,DX,US,XA,NM,PT,MG,RF}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      REPORT_INSTITUTION: ${REPORT_INSTITUTION:-Radiology Department}
     volumes:
       - api-data:/data
 
