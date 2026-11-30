@@ -10,5 +10,5 @@ pillow==13.0.0
 pydicom==3.0.2
 numpy==2.5.5
 python-multipart==0.0.34
-email-validator==2.3.0
+email-validator==2.4.0
 cryptography==50.0.2
