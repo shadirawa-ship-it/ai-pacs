@@ -1,0 +1,8 @@
+# Extend the default rules. Test fixtures use made-up passwords for throwaway
+# accounts in a temporary SQLite database; they are not secrets.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic test credentials"
+paths = ['''^backend/tests/''']

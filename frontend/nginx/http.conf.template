@@ -1,0 +1,31 @@
+# HTTP-level settings shared by plain and TLS mode (rendered by envsubst).
+server_tokens off;
+
+# Orthanc credentials stay server-side: injected on the proxied request only.
+map "" $orthanc_basic_auth { default "Basic ${ORTHANC_BASIC_AUTH}"; }
+
+# Strict policy for the web app; OHIF needs inline/eval scripts, WASM codecs and
+# blob workers, so its routes get a separate (still same-origin-only) policy.
+map $uri $pacs_csp {
+    ~^/ohif/  "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: data:; media-src 'self' blob:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'";
+    default   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
+}
+map $uri $pacs_frame_options {
+    ~^/ohif/  SAMEORIGIN;
+    default   DENY;
+}
+# HSTS only over HTTPS (browsers ignore it on HTTP, but keep responses clean)
+map $https $pacs_hsts {
+    on      "max-age=63072000; includeSubDomains";
+    default "";
+}
+
+# Brute-force and abuse protection (the API also limits per account)
+limit_req_zone $binary_remote_addr zone=pacs_auth:10m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=pacs_api:10m  rate=30r/s;
+limit_req_status 429;
+
+# Access log without query strings: search parameters can contain patient names.
+log_format pacs_json escape=json '{"ts":"$time_iso8601","ip":"$remote_addr","user":"$pacs_user",'
+    '"method":"$request_method","path":"$uri","status":$status,"bytes":$body_bytes_sent,'
+    '"ms":"$request_time","ua":"$http_user_agent"}';

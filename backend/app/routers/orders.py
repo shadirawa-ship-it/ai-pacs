@@ -9,7 +9,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import orders
-from ..auth import _user_from_request, audit, current_user, require_roles
+from ..auth import _session_user, audit, current_user, require_roles, restriction
 from ..config import settings
 from ..db import get_db
 from ..integrations import fhir, hl7
@@ -119,8 +119,8 @@ def integration_caller(request: Request, db: Session = Depends(get_db)) -> User 
     key = request.headers.get("x-api-key", "")
     if settings.integration_api_key and key and hmac.compare_digest(key, settings.integration_api_key):
         return None
-    user = _user_from_request(request, db)
-    if user and user.role == "admin":
+    user = _session_user(request, db)
+    if user and user.role == "admin" and not restriction(user):
         return user
     raise HTTPException(401, "Integration API key required")
 

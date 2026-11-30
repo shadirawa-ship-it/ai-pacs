@@ -112,7 +112,10 @@ def test_worklist_file(tmp_path, monkeypatch):
 def test_orders_api_hl7_and_fhir():
     with TestClient(app) as c:
         assert c.post("/api/hl7", content=ORM).status_code == 401  # no key, no session
-        c.post("/api/auth/login", json={"email": "admin@example.org", "password": "AdminPass123!"})
+        r = c.post("/api/auth/login", json={"email": "admin@example.org", "password": "AdminPass123!"})
+        if r.json().get("must_change_password"):
+            assert c.post("/api/auth/password", json={"current_password": "AdminPass123!",
+                                                      "new_password": "Orders-test-passphrase1"}).status_code == 200
         r = c.post("/api/hl7", content=ORM)
         assert r.status_code == 200 and "MSA|AA|MSG0001" in r.text
         o = c.get("/api/orders", params={"q": "ACC9001"}).json()[0]

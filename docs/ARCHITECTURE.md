@@ -161,15 +161,23 @@ Critical alerts:
 
 ## Security and privacy
 
-* Login with bcrypt-hashed passwords, JWT in an httpOnly SameSite=Strict
-  cookie. Roles: `admin`, `radiologist`, `technologist`, `viewer`.
-* Every login, study view, upload, download, delete, send, AI request, report
-  save and sign is written to the audit log (Admin → Audit log).
-* Orthanc's REST API is internal only; nginx injects its credentials only after
-  the user's session is verified.
-* Before real patient data: put the web port behind TLS (`COOKIE_SECURE=true`),
-  change every secret, restrict DICOM AEs, enable disk encryption and backups,
-  and sign a BAA with your AI provider (or keep `AI_MOCK`/AI disabled).
+Summary below; full details in [SECURITY.md](SECURITY.md) and the compliance
+checklist in [COMPLIANCE.md](COMPLIANCE.md).
+
+* Server-side sessions (random token in a `__Host-` httpOnly, Secure,
+  SameSite=Strict cookie) with a 15-minute idle logoff and revocation; TOTP
+  two-step verification (required in production); lockout and rate limits;
+  NIST-style password policy. Roles: `admin`, `radiologist`, `technologist`, `viewer`.
+* Every sign-in, search, study view, upload, download, delete, send, AI request,
+  report view/save/sign, user and node change is written to a hash-chained,
+  append-only audit log (Admin → Audit log), optionally forwarded as IHE ATNA
+  DICOM audit messages over syslog/TLS.
+* Orthanc's REST API and PostgreSQL are on an internal network with no internet
+  access; nginx injects Orthanc credentials only after the user's session (and,
+  for DICOMweb writes, role) is verified.
+* Production overlay (`docker-compose.tls.yml`): HTTPS with HSTS and a strict
+  CSP, DICOM TLS with client certificates, and a fail-closed config check.
+* Only registered DICOM nodes (AE title + IP) may send images.
 
 ## Roadmap
 
@@ -187,7 +195,8 @@ AI draft read + chat, reports with sign-off, users/roles, audit, DICOM nodes.
   scanner) and ORU result messages back to the RIS.
 * MIP for angiography / CTA in the AI context.
 * DICOM SR output of signed reports.
-* SSO (OIDC/SAML), MFA, per-site access rules.
+* Done: MFA, automatic logoff, ATNA audit, HTTPS/DICOM TLS (see SECURITY.md).
+* SSO (OIDC/SAML), per-site access rules, native MLLP over TLS.
 
 **Phase 3:**
 * Storage tiers / lifecycle (S3-compatible object storage plugin), HA Orthanc.

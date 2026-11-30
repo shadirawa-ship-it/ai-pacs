@@ -74,8 +74,9 @@ Instance UID (extension `urn:ai-pacs:study-instance-uid`). Errors return an
 
 Configure each scanner's worklist provider with the PACS AE title, host and
 DICOM port (the same as for storage). Orthanc answers MWL C-FIND from the
-`.wl` files the API keeps in the shared `worklists` volume; any AE may query by
-default (`DICOM_ALWAYS_ALLOW_FIND_WORKLIST`). For a quick test:
+`.wl` files the API keeps in the shared `worklists` volume. Like storage, only
+nodes registered in Admin → DICOM nodes may query, unless
+`DICOM_ALLOW_ANY_SENDER=true`. For a quick test:
 
 ```bash
 python scripts/query_worklist.py --modality CT            # list today's CT entries

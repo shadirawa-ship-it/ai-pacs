@@ -1,30 +1,43 @@
-# AI PACS - local MVP stack.
+# AI PACS - application stack.
 #   cp .env.example .env   (then edit secrets)
 #   docker compose up -d --build
-# Web UI:      http://localhost:8080
+# Web UI:        http://localhost:8080   (HTTPS: see docker-compose.tls.yml and docs/SECURITY.md)
 # DICOM C-STORE: AE title ${DICOM_AET:-AIPACS}, port ${DICOM_PORT:-4242}
+#                Only DICOM nodes registered under Admin > DICOM nodes may send.
 
 name: ai-pacs
 
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+
 services:
   db:
+    <<: *hardening
     image: postgres:16-alpine
-    restart: unless-stopped
     environment:
       POSTGRES_USER: pacs
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: pacs
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     volumes:
       - db-data:/var/lib/postgresql/data
       - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks: [internal]          # no published port, no internet access
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U pacs"]
       interval: 5s
       retries: 20
 
   orthanc:
+    <<: *hardening
     image: orthancteam/orthanc:26.11.0
-    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
@@ -32,18 +45,28 @@ services:
       - "${DICOM_PORT:-4242}:4242"          # DICOM (C-STORE / C-FIND / C-MOVE) from modalities
       # The REST API stays internal. Uncomment for local debugging only:
       # - "127.0.0.1:8042:8042"
+    networks: [internal, edge]
     environment:
       ORTHANC__NAME: AI-PACS
       ORTHANC__DICOM_AET: ${DICOM_AET:-AIPACS}
-      ORTHANC__DICOM_CHECK_CALLED_AET: "false"
-      ORTHANC__DICOM_ALWAYS_ALLOW_STORE: "true"
+      # Only registered nodes (Admin > DICOM nodes) may store, matched on AE title
+      # AND IP address; callers must address this PACS by its AE title.
+      ORTHANC__DICOM_CHECK_CALLED_AET: "true"
+      ORTHANC__DICOM_ALWAYS_ALLOW_STORE: ${DICOM_ALLOW_ANY_SENDER:-false}
+      ORTHANC__DICOM_CHECK_MODALITY_HOST: "true"
       ORTHANC__DICOM_ALWAYS_ALLOW_ECHO: "true"
-      ORTHANC__DICOM_ALWAYS_ALLOW_FIND_WORKLIST: "true"
+      ORTHANC__DICOM_ALWAYS_ALLOW_FIND_WORKLIST: ${DICOM_ALLOW_ANY_SENDER:-false}  # else registered nodes only
+      ORTHANC__DICOM_MODALITIES_IN_DATABASE: "true"   # registered nodes survive restarts
+      ORTHANC__DATABASE_SERVER_IDENTIFIER: ai-pacs-orthanc  # stable key for those settings
       ORTHANC__STORAGE_COMPRESSION: "false"
       ORTHANC__OVERWRITE_INSTANCES: "false"
       ORTHANC__AUTHENTICATION_ENABLED: "true"
-      ORTHANC__REMOTE_ACCESS_ALLOWED: "true"
+      ORTHANC__REMOTE_ACCESS_ALLOWED: "true"   # reachable only on the internal network
       ORTHANC__REGISTERED_USERS: '{"${ORTHANC_USER:-pacs-api}": "${ORTHANC_PASSWORD:?set ORTHANC_PASSWORD in .env}"}'
+      ORTHANC__HTTP_DESCRIBE_ERRORS: "false"
+      ORTHANC__DEIDENTIFY_LOGS: "true"         # no patient data in Orthanc's logs
+      ORTHANC__EXECUTE_LUA_ENABLED: "false"
+      ORTHANC__REST_API_WRITE_TO_FILE_SYSTEM_ENABLED: "false"
       ORTHANC__STABLE_AGE: "30"
       ORTHANC__POSTGRESQL__HOST: db
       ORTHANC__POSTGRESQL__DATABASE: orthanc
@@ -65,18 +88,24 @@ services:
       - worklists:/var/lib/orthanc/worklists
 
   api:
+    <<: *hardening
     build: ./backend
-    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
       orthanc:
         condition: service_started
+    networks: [internal, egress]  # egress: AI provider, alert webhook, audit syslog
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
     ports:
       # HL7 v2 MLLP listener for orders from the RIS/HIS (off unless HL7_MLLP_ENABLED=true).
       # Bound to localhost by default; set HL7_BIND=0.0.0.0 and firewall it to your interface engine.
       - "${HL7_BIND:-127.0.0.1}:${HL7_PORT:-2575}:2575"
     environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
       DATABASE_URL: postgresql+psycopg://pacs:${POSTGRES_PASSWORD}@db:5432/pacs
       ORTHANC_URL: http://orthanc:8042
       ORTHANC_USER: ${ORTHANC_USER:-pacs-api}
@@ -85,14 +114,23 @@ services:
       DICOM_PORT: ${DICOM_PORT:-4242}
       DICOM_PUBLIC_HOST: ${DICOM_PUBLIC_HOST:-localhost}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      SESSION_HOURS: ${SESSION_HOURS:-10}
+      SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-15}
+      MFA_REQUIRED: ${MFA_REQUIRED:-false}
+      PASSWORD_MIN_LENGTH: ${PASSWORD_MIN_LENGTH:-12}
+      LOGIN_MAX_FAILURES: ${LOGIN_MAX_FAILURES:-5}
+      LOCKOUT_MINUTES: ${LOCKOUT_MINUTES:-15}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.org}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_BAA_CONFIRMED: ${AI_BAA_CONFIRMED:-false}
       AI_MODEL: ${AI_MODEL:-claude-opus-5-5}
       AI_MOCK: ${AI_MOCK:-false}
       AI_MAX_IMAGES: ${AI_MAX_IMAGES:-24}
       AI_PRIOR_MAX_IMAGES: ${AI_PRIOR_MAX_IMAGES:-8}
+      AI_RATE_PER_HOUR: ${AI_RATE_PER_HOUR:-60}
       AUTO_TRIAGE: ${AUTO_TRIAGE:-false}
       AUTO_TRIAGE_MODALITIES: ${AUTO_TRIAGE_MODALITIES:-CT,MR,CR,DX,US,XA,NM,PT,MG,RF}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
@@ -103,20 +141,33 @@ services:
       HL7_ALLOWED_IPS: ${HL7_ALLOWED_IPS:-}
       INTEGRATION_API_KEY: ${INTEGRATION_API_KEY:-}
       ORDER_TIMEZONE: ${ORDER_TIMEZONE:-UTC}
+      AUDIT_SYSLOG_HOST: ${AUDIT_SYSLOG_HOST:-}
+      AUDIT_SYSLOG_PORT: ${AUDIT_SYSLOG_PORT:-6514}
+      AUDIT_SYSLOG_TLS: ${AUDIT_SYSLOG_TLS:-true}
+      AUDIT_SOURCE_ID: ${AUDIT_SOURCE_ID:-AI-PACS}
     volumes:
       - api-data:/data
       - worklists:/worklists
 
   web:
+    <<: *hardening
     build: ./frontend
-    restart: unless-stopped
     depends_on:
       - api
       - orthanc
     ports:
       - "${WEB_PORT:-8080}:8080"
+    networks: [internal, edge]
+    cap_drop: [ALL]
     environment:
       ORTHANC_BASIC_AUTH: ${ORTHANC_BASIC_AUTH:?set ORTHANC_BASIC_AUTH in .env (base64 of user:password)}
+      TLS_ENABLED: "false"
+
+networks:
+  internal:
+    internal: true   # database, archive REST API and backend API: no route to the internet
+  edge: {}
+  egress: {}
 
 volumes:
   db-data:
