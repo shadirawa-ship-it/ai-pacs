@@ -9,10 +9,12 @@ from sqlalchemy import select
 from .auth import hash_password
 from .config import settings
 from .db import Base, SessionLocal, add_missing_columns, engine
+from . import orders as order_service
 from .models import ReportTemplate, User
 from .templates_seed import DEFAULT_TEMPLATES
 from .ai import triage
-from .routers import admin, ai, auth, reports, studies
+from .integrations import mllp
+from .routers import admin, ai, auth, orders, reports, studies
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("pacs")
@@ -25,6 +27,12 @@ def startup() -> None:
     if settings.jwt_secret.startswith("dev-only"):
         log.warning("JWT_SECRET is not set; using an insecure development secret")
     with SessionLocal() as db:
+        try:
+            n = order_service.resync_worklist(db)
+            if settings.worklist_dir:
+                log.info("Modality worklist: %s scheduled order(s) in %s", n, settings.worklist_dir)
+        except OSError as e:
+            log.warning("Modality worklist folder not writable: %s", e)
         if db.scalar(select(ReportTemplate).limit(1)) is None:
             db.add_all(ReportTemplate(**t) for t in DEFAULT_TEMPLATES)
             db.commit()
@@ -41,9 +49,12 @@ def startup() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     startup()
-    if settings.auto_triage and settings.ai_enabled:
+    if triage.needed():
         triage.start()
+    if settings.hl7_mllp_enabled:
+        mllp.start()
     yield
+    mllp.stop()
     triage.stop()
 
 
@@ -51,7 +62,7 @@ app = FastAPI(title="AI PACS API", version="0.1.0", docs_url="/api/docs",
               openapi_url="/api/openapi.json", redoc_url=None, lifespan=lifespan)
 
 for r in (auth.router, auth.users_router, studies.router, ai.router, reports.router,
-          reports.templates_router, admin.router):
+          reports.templates_router, admin.router, orders.router, orders.integrations_router):
     app.include_router(r)
 
 

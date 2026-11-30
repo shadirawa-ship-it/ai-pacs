@@ -54,6 +54,28 @@ All modality types are stored as received, including multi-frame objects
 (ultrasound cine loops, XA runs, NM). Remote nodes (workstations, other PACS)
 can be registered in Admin → DICOM nodes and studies sent to them.
 
+## Orders and modality worklist
+
+```
+RIS/HIS ──HL7 ORM/OMI (MLLP :2575 or POST /api/hl7)──┐
+EHR ─────FHIR ServiceRequest (POST /api/fhir)────────┤
+Schedule page ───────────────────────────────────────┴─▶ API: orders table
+                                                           │ writes one .wl file per scheduled order
+                                                           ▼
+scanner ──MWL C-FIND (:4242)──▶ Orthanc Worklists plugin ◀─ shared "worklists" volume
+scanner ──C-STORE (:4242)─────▶ Orthanc ── StableStudy ──▶ API watcher: match by Study UID or
+                                                           accession → order "completed", linked
+```
+
+* Each order gets an accession number (or keeps the RIS one) and a Study
+  Instance UID up front, both sent to the scanner in the worklist, so images
+  match their order exactly.
+* Cancelled, started or completed orders leave the worklist at once. On start
+  the API rewrites the folder from the database.
+* The change-feed watcher runs whenever the worklist is enabled; AI triage is a
+  separate switch on top of it.
+* Field mapping for HL7 and FHIR: [INTEGRATIONS.md](INTEGRATIONS.md).
+
 ## Viewing
 
 * **Quick viewer** in the study page: series thumbnails, scroll by wheel or
@@ -110,8 +132,9 @@ images, the interval in months (never dates) and, if signed, its report
 
 ### Clinical indication
 
-If the user gives no indication, the order tags of the study (Reason for
-Study, Requested Procedure Description, ...) are used after scrubbing.
+If the user gives no indication, the reason for exam on the study's order is
+used, then the order tags in the images (Reason for Study, Requested Procedure
+Description, ...). Either way it is scrubbed of names and identifiers first.
 
 ### Automatic triage
 
@@ -158,7 +181,10 @@ AI draft read + chat, reports with sign-off, users/roles, audit, DICOM nodes.
   arrival with critical-alert banner, acknowledgement, webhook and priority sort.
 * Done: report templates per modality (scored by modality and study keywords,
   admin-editable), addenda to signed reports, PDF export (reportlab).
-* Modality worklist (MWL) and HL7/FHIR orders from the RIS/HIS.
+* Done: modality worklist (MWL) via the Orthanc Worklists plugin; orders from
+  HL7 v2 (MLLP/HTTP), FHIR ServiceRequest or the Schedule page; automatic
+  order-to-study linking. Next here: MPPS (procedure step status from the
+  scanner) and ORU result messages back to the RIS.
 * MIP for angiography / CTA in the AI context.
 * DICOM SR output of signed reports.
 * SSO (OIDC/SAML), MFA, per-site access rules.

@@ -146,6 +146,31 @@ export interface ReportTemplate {
   suggested?: boolean;
 }
 
+export interface Order {
+  id: number;
+  accession: string;
+  patient_id: string;
+  issuer: string;
+  patient_name: string;
+  patient_birth_date: string;
+  patient_sex: string;
+  modality: string;
+  station_aet: string;
+  scheduled_at: string;
+  procedure_code: string;
+  procedure_description: string;
+  requested_procedure_id: string;
+  referring_physician: string;
+  reason: string;
+  priority: "routine" | "urgent" | "stat";
+  status: "scheduled" | "in_progress" | "completed" | "cancelled";
+  study_instance_uid: string;
+  study_id: string | null;
+  placer_order: string;
+  source: "manual" | "hl7" | "fhir";
+  created_at: string | null;
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);

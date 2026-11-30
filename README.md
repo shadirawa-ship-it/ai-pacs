@@ -18,10 +18,16 @@ AI assistant for decision support.
 * **Reporting:** structured templates per modality (best match starred and
   editable by admins), AI draft insertion, sign-off, addenda to signed reports
   and PDF export.
+* **Orders and modality worklist:** orders arrive from the RIS/HIS over HL7 v2
+  (MLLP or HTTP) or FHIR, or are entered on the Schedule page. Scanners pick
+  patients from the DICOM worklist (MWL), and arriving images are linked to
+  their order automatically. The order's reason for exam becomes the AI's
+  clinical question.
 * Roles, audit log, upload (files / folders / ZIP), send to remote DICOM nodes.
 
 ![Worklist](docs/screenshots/2-worklist.png)
 ![Study with AI assistant](docs/screenshots/3-study-ai.png)
+![Schedule and modality worklist](docs/screenshots/13-schedule.png)
 
 > **Not a medical device.** The AI output is a draft for decision support and
 > may be wrong. Do not use with real patient data until you have completed the
@@ -63,6 +69,19 @@ On the scanner, add a DICOM storage destination:
 
 To send studies back to a workstation, register it in **Admin → DICOM nodes**.
 
+The same AE title, host and port also answer **modality worklist (MWL)**
+queries: set them as the scanner's worklist provider and scheduled patients
+appear on the console. Try it with a simulated RIS and scanner:
+
+```bash
+python scripts/send_hl7.py --port 2575              # needs HL7_MLLP_ENABLED=true
+python scripts/query_worklist.py --modality CT --acquire
+```
+
+The order turns "Images received" on the **Schedule** page about 30 seconds
+after the last image. See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) for the
+HL7 and FHIR field mapping.
+
 ## Configuration (.env)
 
 | Variable | Purpose |
@@ -81,6 +100,11 @@ To send studies back to a workstation, register it in **Admin → DICOM nodes**.
 | `ALERT_WEBHOOK_URL` | Optional POST target for critical AI alerts (no patient identifiers) |
 | `PUBLIC_URL` | Base URL used in alert links |
 | `REPORT_INSTITUTION` | Institution name printed on report PDFs |
+| `HL7_MLLP_ENABLED` | `true` starts the HL7 v2 MLLP listener (port 2575) |
+| `HL7_BIND`, `HL7_PORT` | Host interface/port the listener is published on (default `127.0.0.1:2575`) |
+| `HL7_ALLOWED_IPS` | Comma-separated source IPs allowed to send HL7 (empty = any that can reach it) |
+| `INTEGRATION_API_KEY` | `X-API-Key` for `POST /api/hl7` and `POST /api/fhir/ServiceRequest` |
+| `ORDER_TIMEZONE` | Local time zone of scheduled times (e.g. `Asia/Riyadh`, default UTC) |
 | `COOKIE_SECURE` | `true` when served over HTTPS |
 
 ## Roles
@@ -88,8 +112,8 @@ To send studies back to a workstation, register it in **Admin → DICOM nodes**.
 | Role | Can |
 |---|---|
 | admin | everything, users, DICOM nodes, audit log, delete studies |
-| radiologist | view, AI assistant, write and sign reports, download, send |
-| technologist | view, upload, send |
+| radiologist | view, AI assistant, write and sign reports, download, send, schedule orders |
+| technologist | view, upload, send, schedule orders |
 | viewer | view studies and signed reports |
 
 ## Development
@@ -118,7 +142,8 @@ pipeline, privacy measures and the roadmap.
 
 - [ ] Serve over HTTPS (reverse proxy or load balancer), set `COOKIE_SECURE=true`
 - [ ] Change every secret in `.env`; never commit `.env`
-- [ ] Restrict which AE titles / IPs may send DICOM (Orthanc `DicomModalities`, firewall)
+- [ ] Restrict which AE titles / IPs may send DICOM or query the worklist (Orthanc `DicomModalities`, firewall)
+- [ ] HL7: keep the MLLP port on the hospital network only (`HL7_BIND`, `HL7_ALLOWED_IPS`, firewall); set a long random `INTEGRATION_API_KEY`
 - [ ] Backups of the `db-data` and `orthanc-storage` volumes; disk encryption
 - [ ] Data-processing agreement / BAA with the AI provider before sending any patient images
 - [ ] Review local regulations on clinical decision-support software

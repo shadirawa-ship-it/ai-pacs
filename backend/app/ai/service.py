@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import orthanc
+from .. import orders, orthanc
 from ..config import settings
 from ..db import SessionLocal
 from ..models import AIAnalysis, Report
@@ -42,8 +42,9 @@ def run_analysis(db: Session, study_id: str, question: str | None, user_id: int 
     db.add(a)
     db.commit()
     try:
+        order = orders.order_for_study(db, study_id)
         out = agent.analyze(study_id, question, include_prior=include_prior,
-                            prior_lookup=prior_report_lookup(db))
+                            prior_lookup=prior_report_lookup(db), order_reason=order.reason if order else "")
     except agent.AIError as e:
         a.status, a.error = "failed", str(e)
         db.commit()
