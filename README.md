@@ -20,6 +20,10 @@ AI assistant for decision support.
 ![Worklist](docs/screenshots/2-worklist.png)
 ![Study with AI assistant](docs/screenshots/3-study-ai.png)
 
+**Try it without installing anything:** open [`offline-demo/index.html`](offline-demo/index.html)
+in a browser. It is a single file that runs fully offline with synthetic studies
+and scripted AI reads (see [offline-demo/README.md](offline-demo/README.md)).
+
 > **Not a medical device.** The AI output is a draft for decision support and
 > may be wrong. Do not use with real patient data until you have completed the
 > production checklist below.

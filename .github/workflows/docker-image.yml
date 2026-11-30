@@ -11,8 +11,11 @@ jobs:
   build:
 
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: [ backend, frontend ]
 
     steps:
     - uses: actions/checkout@v4
-    - name: Build the Docker image
-      run: docker build . --file Dockerfile --tag my-image-name:$(date +%s)
+    - name: Build the ${{ matrix.image }} image
+      run: docker build ${{ matrix.image }} --file ${{ matrix.image }}/Dockerfile --tag ai-pacs-${{ matrix.image }}:${{ github.sha }}
