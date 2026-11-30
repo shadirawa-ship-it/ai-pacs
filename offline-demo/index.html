@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>AI PACS Offline Demo</title>
+<style>
+/* VOICE work: a radiology reading room, dark, dense, quiet
+   IDEA the real PACS workstation: worklist, stack viewer, AI side panel, report
+   PICTURE the live image viewport (synthetic CT/MR/US/CR/XA/NM rendered on canvas)
+   COLOUR near-black ground, cool ink, sky-blue accent, red only for critical
+   TYPE system UI sans throughout, monospace only for DICOM overlays
+   LAYOUT laptop: series rail | viewport | AI/report panel; phone: viewport first, panel below */
+:root{color-scheme:dark;--bg:#070b14;--panel:#0e1525;--panel2:#131c30;--line:#1f2a42;--text:#dbe4f3;--muted:#8796b0;--accent:#38bdf8;--accent2:#0ea5e9;--ok:#34d399;--warn:#fbbf24;--bad:#f87171;--crit:#ef4444;--r:8px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:var(--accent2);color:#001018;border:0;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer;white-space:nowrap;min-height:34px}
+button:hover{filter:brightness(1.1)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.ghost{background:transparent;color:var(--text);border:1px solid var(--line);font-weight:500}
+button.ghost:hover{border-color:var(--accent)}
+button.ghost.on{background:#0c2a3a;border-color:var(--accent);color:var(--accent)}
+button.danger{background:transparent;color:var(--bad);border:1px solid var(--bad)}
+button.sm{padding:4px 10px;font-size:12.5px;min-height:30px}
+button:disabled{opacity:.45;cursor:default;filter:none}
+select,input,textarea{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
+textarea{width:100%;resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.5}
+.muted{color:var(--muted)}.small{font-size:12.5px}.tiny{font-size:11.5px}
+.chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid var(--line);white-space:nowrap}
+.mod{background:#12304a;color:#7dd3fc;border-color:#1e4b6e;border-radius:5px}
+.st-unread{color:var(--warn);border-color:#7c5a12}
+.st-ai{color:var(--accent);border-color:#155e75}
+.st-draft{color:#c4b5fd;border-color:#5b4a99}
+.st-signed{color:var(--ok);border-color:#166c4f}
+.crit{background:#3b0d0d;color:#fecaca;border-color:var(--crit)}
+.urgent{background:#3a2a07;color:#fde68a;border-color:#a16207}
+.shell{display:flex;flex-direction:column;height:100%}
+.top{display:flex;align-items:center;gap:18px;padding:0 max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px));height:52px;background:var(--panel);border-bottom:1px solid var(--line);flex-shrink:0}
+.brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px;color:var(--text);text-decoration:none}
+.brand i{width:18px;height:18px;border-radius:50%;border:3px solid var(--accent2);display:block}
+.top nav{display:flex;gap:4px}
+.top nav a{color:var(--muted);text-decoration:none;padding:6px 10px;border-radius:6px}
+.top nav a.on,.top nav a:hover{color:var(--text);background:var(--panel2)}
+.offline{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.offline b{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block}
+main{flex:1;min-height:0;overflow:auto}
+.wrap{padding:18px max(16px,env(safe-area-inset-right,0px)) 32px max(16px,env(safe-area-inset-left,0px));max-width:1400px;margin:0 auto}
+h1{font-size:28px;line-height:1.1;letter-spacing:-.02em;margin:4px 0 4px}
+.lede{color:var(--muted);margin:0 0 14px;max-width:70ch}
+.alerts{border:1px solid var(--crit);background:linear-gradient(#2a0b0e,#1a0a10);border-radius:var(--r);padding:10px 14px;margin:12px 0}
+.alerts h2{font-size:14px;margin:0 0 6px;color:#fecaca}
+.alert{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid #4a1515}
+.alert:first-of-type{border-top:0}
+.alert .t{flex:1 1 260px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px;margin:12px 0}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px}
+.stat b{display:block;font-size:24px;font-variant-numeric:tabular-nums}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.filters input{flex:1 1 220px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:var(--panel2)}
+tbody tr:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.nm{font-weight:600}
+.nowrap{white-space:nowrap}
+.foot{margin-top:18px;color:var(--muted);font-size:12.5px;line-height:1.6}
+/* study */
+.pbar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));background:var(--panel);border-bottom:1px solid var(--line)}
+.pbar .who b{font-size:16px;display:block}
+.pbar .sp{flex:1}
+.study{display:grid;grid-template-columns:170px minmax(0,1fr) 400px;gap:10px;padding:10px;height:calc(100% - 64px)}
+.rail{display:flex;flex-direction:column;gap:8px;overflow:auto}
+.ser{display:flex;gap:8px;align-items:center;padding:6px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);cursor:pointer;text-align:left;color:var(--text);font-weight:400}
+.ser.on{border-color:var(--accent)}
+.ser canvas{width:56px;height:56px;border-radius:4px;background:#000;flex-shrink:0}
+.ser .d{font-size:12px;line-height:1.3}
+.vwrap{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);min-height:0;overflow:hidden}
+.tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:7px 8px;border-bottom:1px solid var(--line)}
+.tools .sep{width:1px;height:22px;background:var(--line);margin:0 2px}
+.vps{flex:1;display:grid;grid-template-columns:1fr;gap:2px;min-height:0;background:#000}
+.vps.two{grid-template-columns:1fr 1fr}
+.vp{position:relative;background:#000;min-height:0;overflow:hidden;touch-action:none;cursor:crosshair}
+.vp.active{box-shadow:inset 0 0 0 1px var(--accent2)}
+.vp canvas{position:absolute;inset:0;width:100%;height:100%}
+.ov{position:absolute;font:11.5px/1.35 ui-monospace,Menlo,Consolas,monospace;color:#e8e2b8;text-shadow:0 0 3px #000,0 0 2px #000;pointer-events:none;white-space:pre}
+.ov.tl{top:6px;left:8px}.ov.tr{top:6px;right:8px;text-align:right}.ov.bl{bottom:30px;left:8px}.ov.br{bottom:30px;right:8px;text-align:right}
+.vp .tag{position:absolute;top:6px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:700;padding:1px 8px;border-radius:4px;background:#3a2a07;color:#fde68a;pointer-events:none}
+.vp input[type=range]{position:absolute;left:8px;right:8px;bottom:6px;width:calc(100% - 16px);accent-color:var(--accent2);padding:0;background:transparent;border:0}
+.side{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);min-height:0;overflow:hidden}
+.tabs{display:flex;border-bottom:1px solid var(--line);padding:0 10px}
+.tabs button{background:none;color:var(--muted);border-radius:0;border-bottom:2px solid transparent;padding:12px 12px 10px;font-weight:600}
+.tabs button.on{color:var(--text);border-color:var(--accent2)}
+.pane{flex:1;overflow:auto;padding:12px 14px 18px}
+.disc{background:#2a1f06;border:1px solid #7c5a12;color:#fde68a;border-radius:6px;padding:8px 10px;font-size:12.5px}
+.sec{font-size:12px;font-weight:700;color:var(--muted);margin:16px 0 6px}
+.find{border-left:3px solid var(--accent2);background:var(--panel2);border-radius:0 6px 6px 0;padding:8px 10px;margin:8px 0}
+.find.critical{border-color:var(--crit)}.find.significant{border-color:var(--warn)}.find.normal{border-color:var(--ok)}
+.find h4{margin:0 0 2px;font-size:14px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.find p{margin:4px 0}
+.calert{background:#3b0d0d;border:1px solid var(--crit);color:#fecaca;border-radius:6px;padding:8px 10px;margin:10px 0}
+ol,ul{padding-left:20px;margin:4px 0}
+.steps div{padding:3px 0;color:var(--muted)}.steps div.done{color:var(--ok)}
+.chat{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.msg{padding:8px 10px;border-radius:8px;max-width:92%;white-space:pre-wrap}
+.msg.u{align-self:flex-end;background:#0c2a3a;border:1px solid #155e75}
+.msg.a{align-self:flex-start;background:var(--panel2);border:1px solid var(--line)}
+.chatform{display:flex;gap:6px;margin-top:8px}
+.chatform input{flex:1}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.signed{background:#0b2a20;border:1px solid #166c4f;color:#a7f3d0;border-radius:6px;padding:8px 10px;margin:8px 0}
+.addm{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:8px 0;white-space:pre-wrap;font-size:13px}
+.rtext{white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px}
+.toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--panel2);border:1px solid var(--accent2);padding:8px 14px;border-radius:8px;z-index:9}
+#print{display:none}
+@media(max-width:1180px){.study{grid-template-columns:150px minmax(0,1fr) 340px}}
+@media(max-width:960px){
+ .study{display:flex;flex-direction:column;height:auto}
+ .rail{flex-direction:row;overflow-x:auto}
+ .ser{flex:0 0 auto}
+ .vwrap{height:min(72vh,620px)}
+ .side{min-height:480px}
+ .vps.two{grid-template-columns:1fr;grid-template-rows:1fr 1fr}
+}
+@media(max-width:600px){
+ .top{gap:10px}.top nav a{padding:6px 6px}
+ .offline span{display:none}
+ h1{font-size:24px}
+ th,td{padding:7px 6px;font-size:13px}
+ .hide-s{display:none}
+ .tools button.sm{padding:4px 8px}
+}
+@media print{
+ body{background:#fff;color:#000}
+ .shell{display:none}
+ #print{display:block;font:12pt/1.5 Georgia,serif;padding:0}
+ #print pre{white-space:pre-wrap;font:11pt/1.5 ui-monospace,Menlo,monospace}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <a class="brand" href="#worklist"><i></i>AI PACS</a>
+    <nav><a href="#worklist" id="navWl">Worklist</a><a href="#about" id="navAb">About</a></nav>
+    <div class="offline" title="Everything runs in this file. No server, no internet."><b></b><span>Offline demo · synthetic data</span></div>
+  </header>
+  <main id="main"></main>
+</div>
+<div id="print"></div>
+<script>
+{
+'use strict';
+const $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=new Date();
+const dstr=d=>{const x=new Date(today);x.setDate(x.getDate()-d);return x.toISOString().slice(0,10)};
+const tstr=d=>new Date(d).toLocaleString([], {dateStyle:'medium',timeStyle:'short'});
+
+/* ---------- synthetic image generators (no real patient data) ---------- */
+function rng(seed){let s=(seed*9301+49297)%2147483647;if(s<=0)s+=2147483646;return()=>(s=s*16807%2147483647)/2147483647}
+const E=(x,y,cx,cy,rx,ry)=>((x-cx)/rx)**2+((y-cy)/ry)**2;
+function segD(x,y,ax,ay,bx,by){const dx=bx-ax,dy=by-ay,l=dx*dx+dy*dy;let t=l?((x-ax)*dx+(y-ay)*dy)/l:0;t=Math.max(0,Math.min(1,t));return Math.hypot(x-ax-t*dx,y-ay-t*dy)}
+const g3=r=>(r()+r()+r()-1.5)*2;
+
+function genCTChest(z,pe,seed){
+  const W=256,a=new Float32Array(W*W),r=rng(seed+z*7);
+  const ls=0.62+0.38*Math.sin(Math.PI*(z+5)/50), hs=z<16?0:Math.min(1,(z-15)/8);
+  for(let y=0;y<W;y++)for(let x=0;x<W;x++){
+    let v=-1000;const d=E(x,y,128,132,112,82);
+    if(d<=1){
+      v=d>0.8?-95:45;
+      const ang=Math.atan2((y-132)/82,(x-128)/112);
+      if(d>0.66&&d<0.78&&((ang*6/Math.PI+z*0.06+10)%1)<0.28&&y<205)v=650;
+      if(E(x,y,82,124,36*ls,52*ls)<=1||E(x,y,174,124,36*ls,52*ls)<=1)v=-860;
+      if(E(x,y,128,190,15,14)<=1)v=E(x,y,128,190,10,9)<=1?240:880;
+      if(E(x,y,128,208,6,5)<=1)v=25;
+      if(E(x,y,150,170,10,10)<=1)v=225;
+      if(z>=4&&z<17&&E(x,y,114,98,12,12)<=1)v=240;
+      if(z>=6&&z<22){
+        if(E(x,y,142,104,12,12)<=1)v=230;
+        if(segD(x,y,142,112,84,128)<6)v=225;
+        if(segD(x,y,142,104,174,114)<5)v=225;
+        if(pe&&z>=11&&z<=22&&E(x,y,98,124,7,4.5)<=1)v=28;
+      }
+      if(hs>0){const e=E(x,y,138,152,42*hs,31*hs);if(e<=1)v=E(x,y,134,152,29*hs,21*hs)<=1?185:42}
+    }
+    a[y*W+x]=v+g3(r)*11;
+  }
+  for(let k=0;k<70;k++){const cx=40+r()*176,cy=70+r()*110,rad=0.8+r()*1.6;
+    for(let y=Math.floor(cy-3);y<cy+3;y++)for(let x=Math.floor(cx-3);x<cx+3;x++){const i=y*W+x;if(a[i]<-780&&Math.hypot(x-cx,y-cy)<rad)a[i]=-600+g3(r)*30}}
+  return a;
+}
+function genHead(z,mr){
+  const W=256,a=new Float32Array(W*W),r=rng(500+z*13+(mr?99:0));
+  const s=0.74+0.26*Math.sin(Math.PI*(z+3)/(mr?30:36));
+  const ox=92*s,oy=108*s,ix=84*s,iy=100*s;
+  for(let y=0;y<W;y++)for(let x=0;x<W;x++){
+    let v=mr?0:-1000;
+    const eo=E(x,y,128,128,ox,oy),ei=E(x,y,128,128,ix,iy);
+    if(E(x,y,128,128,ox+5,oy+5)<=1)v=mr?620:30;
+    if(eo<=1)v=mr?40:1250;
+    if(ei<=1){
+      if(mr){
+        v=E(x,y,128,128,ix-5,iy-5)>1?950:620;
+        if(E(x,y,128,128,70*s,86*s)<=1)v=380;
+        if(z>=8&&z<=17&&(E(x,y,117,122,8,21*s)<=1||E(x,y,139,122,8,21*s)<=1))v=950;
+        if((z===12&&Math.hypot(x-100,y-96)<2.5)||(z===14&&Math.hypot(x-158,y-150)<2)||(z===15&&Math.hypot(x-104,y-160)<2))v=830;
+      }else{
+        v=36;
+        if(E(x,y,128,128,70*s,86*s)<=1)v=29;
+        if(z>=10&&z<=20&&(E(x,y,111,122,8,21*s)<=1||E(x,y,134,122,8,21*s)<=1))v=8;
+        if(z>=8&&z<=24&&x>128&&E(x,y,119,128,ix,iy)>1)v=68;
+      }
+    }
+    a[y*W+x]=v+g3(r)*(mr?16:4);
+  }
+  return a;
+}
+function genUS(f){
+  const W=256,a=new Float32Array(W*W),r=rng(900+f);const b=5*Math.sin(2*Math.PI*f/30);
+  for(let y=0;y<W;y++)for(let x=0;x<W;x++){
+    const dx=x-128,dy=y-10,rr=Math.hypot(dx,dy),ang=Math.atan2(dx,dy);
+    if(Math.abs(ang)>0.62||rr<16||rr>240){a[y*W+x]=0;continue}
+    let e=0.48*(1-rr/420);
+    if(rr>200&&rr<208)e=0.9;
+    if(E(x,y,172,198+b,30,15)<=1)e=E(x,y,172,198+b,18,7)<=1?0.7:0.3;
+    const gb=E(x,y,124,118+b,40,21);
+    if(gb<=1.18&&gb>1)e=0.8;
+    if(gb<=1)e=0.025;
+    if(gb>1&&Math.abs(x-127)<6&&y>130+b)e*=0.1;
+    if(E(x,y,127,128+b,7,6)<=1)e=1;
+    a[y*W+x]=Math.min(255,e*255*(0.35-Math.log(r()+1e-6)*0.55));
+  }
+  return a;
+}
+function genCR(){
+  const W=256,H=288,a=new Float32Array(W*H),r=rng(77);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    let v=Math.abs(x-128)<(y<40?34:116)?1700:250;
+    const L=E(x,y,84,148,46,98)<=1&&y>52, R=E(x,y,172,154,44,94)<=1&&y>56;
+    if(L||R)v=640;
+    const ptx=L&&y<160&&E(x,y,94,140,36,84)>1;
+    if(L&&y<160){const ee=E(x,y,94,140,36,84);if(ee>1&&ee<1.07)v=1250;else if(ptx)v=430}
+    if(Math.abs(x-128)<15)v=2400;
+    if(E(x,y,148,206,46,46)<=1&&y>160)v=Math.max(v,2050);
+    if(y>240&&Math.abs(x-128)<116)v=1900;
+    if(L||R)for(let i=0;i<9;i++){const yy=58+i*21+0.0045*(x-128)**2;if(Math.abs(y-yy)<3.2)v+=520}
+    if(segD(x,y,38,62,116,76)<5||segD(x,y,218,62,140,76)<5)v+=850;
+    if(Math.abs(x-128)<10&&y>40)v+=300;
+    a[y*W+x]=v+g3(r)*45;
+  }
+  for(let k=0;k<160;k++){const side=k%2,hx=side?174:86,hy=158,ang=(side?-0.4:Math.PI+0.4)+(r()-0.5)*2.6,len=20+r()*55;
+    for(let t=4;t<len;t+=0.7){const x=Math.round(hx+Math.cos(ang)*t),y=Math.round(hy+Math.sin(ang)*t);if(x<0||y<0||x>=W||y>=H)break;const i=y*W+x;
+      const L=E(x,y,84,148,46,98)<=1;if(L&&y<160&&E(x,y,94,140,36,84)>1)break;if(a[i]<900)a[i]+=230*(1-t/len)}}
+  return a;
+}
+let XA=null;
+function xaTree(){
+  const W=256,arr=new Float32Array(W*W).fill(1e9),dep=new Float32Array(W*W);
+  const paths=[
+    {p:[[60,0],[80,40],[92,58]],w:[2.5,2.5],s:0,cath:1},
+    {p:[[92,58],[112,70]],w:[4,4],s:0},
+    {p:[[112,70],[140,100],[160,140],[175,180],[185,228]],w:[3.4,1.8],s:24,sten:[0.42,0.5]},
+    {p:[[140,100],[185,118],[218,140]],w:[2.2,1.3],s:65},
+    {p:[[112,70],[96,110],[82,150],[76,204]],w:[3.1,1.8],s:24},
+    {p:[[96,110],[58,138],[40,178]],w:[1.9,1.2],s:68}];
+  for(const P of paths){
+    let tot=0;const segs=[];for(let i=1;i<P.p.length;i++){const l=Math.hypot(P.p[i][0]-P.p[i-1][0],P.p[i][1]-P.p[i-1][1]);segs.push([P.p[i-1],P.p[i],tot,l]);tot+=l}
+    for(const [A,B,s0,l] of segs)for(let t=0;t<=l;t+=0.5){
+      const u=(s0+t)/tot;let w=P.w[0]+(P.w[1]-P.w[0])*u;if(P.sten&&u>P.sten[0]&&u<P.sten[1])w*=0.32+0.68*Math.abs((u-(P.sten[0]+P.sten[1])/2)/((P.sten[1]-P.sten[0])/2));
+      const cx=A[0]+(B[0]-A[0])*t/l,cy=A[1]+(B[1]-A[1])*t/l,L=P.cath?-1:P.s+s0+t;
+      for(let y=Math.floor(cy-w-1);y<=cy+w+1;y++)for(let x=Math.floor(cx-w-1);x<=cx+w+1;x++){
+        if(x<0||y<0||x>=W||y>=W)continue;const d=Math.hypot(x-cx,y-cy);if(d>w)continue;const i=y*W+x,dd=P.cath?0.55:Math.sqrt(1-(d/w)**2);
+        if(L<arr[i])arr[i]=L;if(dd>dep[i])dep[i]=dd}}
+  }
+  return{arr,dep};
+}
+function genXA(f){
+  XA=XA||xaTree();const W=256,a=new Float32Array(W*W),r=rng(300+f);
+  const fill=f<2?-0.5:(f-2)*22,wash=f>17?Math.max(0.35,1-(f-17)*0.11):1;
+  for(let y=0;y<W;y++)for(let x=0;x<W;x++){const i=y*W+x;
+    let v=2600-(y/W)*250;if(Math.abs(x-152)<22)v-=280;if(y>215+0.004*(x-110)**2)v-=520;
+    const L=XA.arr[i];if(L<0)v-=1500*XA.dep[i];else if(L<=fill)v-=1700*XA.dep[i]*wash;
+    a[i]=v+g3(r)*70}
+  return a;
+}
+function genNM(){
+  const W=256,a=new Float32Array(W*W),r=rng(41);
+  const body=(x,y,cx)=>Math.hypot(x-cx,y-20)<15||(y>34&&y<130&&Math.abs(x-cx)<28-Math.max(0,(y-110))*0.1)||(y>=128&&y<246&&(Math.abs(x-cx-11)<10||Math.abs(x-cx+11)<10))||segD(x,y,cx-28,42,cx-42,140)<7||segD(x,y,cx+28,42,cx+42,140)<7;
+  for(let y=0;y<W;y++)for(let x=0;x<W;x++){
+    let v=2;
+    for(const [cx,post] of [[68,0],[188,1]]){
+      if(!body(x,y,cx))continue;v=Math.max(v,16);
+      const dx=x-cx;
+      if(Math.abs(Math.hypot(dx,y-20)-12)<2.5)v=60;
+      if(Math.abs(dx)<3.5&&y>34&&y<126)v=post?95:62;
+      if(y>45&&y<105&&Math.abs(dx)>6&&Math.abs(dx)<26&&((y+Math.abs(dx)*0.35)%9)<2)v=Math.max(v,36);
+      const pe=E(x,y,cx,124,24,12);if(pe<1&&pe>0.45&&y<134)v=70;
+      if(segD(x,y,cx-11,136,cx-11,240)<3||segD(x,y,cx+11,136,cx+11,240)<3)v=48;
+      if(segD(x,y,cx-28,44,cx-41,136)<2.6||segD(x,y,cx+28,44,cx+41,136)<2.6)v=40;
+      if(!post&&E(x,y,cx,130,8,6)<=1)v=320;
+      if(post&&(E(x,y,cx-15,98,6,9)<=1||E(x,y,cx+15,98,6,9)<=1))v=Math.max(v,42);
+      if(Math.hypot(dx,y-72)<4)v=270;
+      const rib=post?dx:-dx;
+      if(Math.hypot(rib+20,y-84)<3.5)v=230;
+      const il=post?-dx:dx;
+      if(Math.hypot(il-17,y-120)<4.5)v=250;
+    }
+    a[y*W+x]=Math.max(0,v+Math.sqrt(v)*g3(r)*1.4);
+  }
+  return a;
+}
+
+/* ---------- demo studies ---------- */
+const CTP={'Soft tissue':[40,400],'Lung':[-600,1500],'Bone':[400,1800],'Mediastinum':[50,350],'PE (vascular)':[150,600]};
+const BRP={'Brain':[40,80],'Subdural':[75,215],'Bone':[600,2800],'Stroke':[32,8]};
+const S=[
+ {id:'ct1',pid:'DEMO0001',name:'DEMO, ALICE',age:61,sex:'F',desc:'CT CHEST PE PROTOCOL WITH CONTRAST',mod:'CT',d:0,time:'08:12',acc:'ACC2611300001',pri:'STAT',ind:'Acute dyspnea, tachycardia, elevated D-dimer.',ref:'Dr. Demo Emergency',station:'CT_SIM_01',triage:true,prior:'ct0',
+  series:[{id:'ct1s',desc:'AX 2.5mm CTPA',n:40,w:256,h:256,ps:0.78,st:2.5,wl:[150,600],pre:CTP,gen:i=>genCTChest(i,true,11)}],
+  ai:{crit:'Possible acute pulmonary embolism, right lower lobe pulmonary artery. Notify the referring clinician now.',
+   exam:'CT pulmonary angiogram, axial 2.5 mm, adequate contrast opacification of the pulmonary arteries.',quality:'Good. Mild respiratory motion at the lung bases.',
+   comparison:'Prior CT chest from '+dstr(171)+': no filling defect at the same site. The defect is new.',
+   findings:[
+    {t:'Filling defect, right lower lobe pulmonary artery',loc:'Right interlobar/lower lobe PA',sev:'critical',conf:'high',txt:'Central low-attenuation filling defect (about 28 HU) partially occluding the right lower lobe pulmonary artery, over approximately 12 contiguous slices. Appearance is typical of acute embolus.',img:17,box:[86,114,24,20]},
+    {t:'No CT signs of right heart strain',loc:'Heart',sev:'normal',conf:'moderate',txt:'RV/LV diameter ratio estimated below 1.0. No septal bowing. No reflux of contrast into the IVC on the sampled images.',img:30,box:[94,118,90,66]},
+    {t:'Lungs clear',loc:'Lung parenchyma',sev:'normal',conf:'moderate',txt:'No consolidation, infarct or pleural effusion on the sampled slices. Review in lung window.',img:12}],
+   impression:['Acute pulmonary embolism in the right lower lobe pulmonary artery (new compared with prior).','No CT evidence of right heart strain.'],
+   ddx:['Acute pulmonary embolism (favored)','Mixing artifact from suboptimal bolus timing (less likely; defect persists on multiple slices)','Chronic thromboembolic disease (unlikely; no prior defect, no webs)'],
+   rec:['Communicate critical result to the referring clinician and document the call.','Anticoagulation decision per clinical team.','Consider lower extremity venous duplex if clinically indicated.'],
+   lim:['24 of 40 slices sampled.','Synthetic phantom images, offline demo only.']}},
+ {id:'ct2',pid:'DEMO0002',name:'DEMO, BOB',age:78,sex:'M',desc:'CT HEAD WITHOUT CONTRAST',mod:'CT',d:0,time:'07:41',acc:'ACC2611300002',pri:'STAT',ind:'Fall at home on anticoagulation, new confusion.',ref:'Dr. Demo Emergency',station:'CT_SIM_02',triage:true,
+  series:[{id:'ct2s',desc:'AX 5mm BRAIN',n:30,w:256,h:256,ps:0.5,st:5,wl:[40,80],pre:BRP,gen:i=>genHead(i,false)}],
+  ai:{crit:'Possible acute left subdural hematoma with midline shift. Notify the referring clinician now.',
+   exam:'Non-contrast CT head, axial 5 mm.',quality:'Diagnostic. No significant motion.',comparison:'No prior available.',
+   findings:[
+    {t:'Left convexity extra-axial collection',loc:'Left fronto-parietal convexity',sev:'critical',conf:'high',txt:'Crescentic hyperdense (about 68 HU) extra-axial collection along the left convexity, maximal thickness about 9 mm, crossing suture lines. Consistent with acute subdural hematoma.',img:16,box:[194,40,24,176]},
+    {t:'Rightward midline shift',loc:'Septum pellucidum',sev:'significant',conf:'moderate',txt:'Lateral ventricles displaced to the right by approximately 5 mm with mild effacement of the left lateral ventricle.',img:15,box:[96,96,52,54]},
+    {t:'No calvarial fracture seen',loc:'Skull',sev:'normal',conf:'low',txt:'No displaced fracture on the sampled images. Review in bone window.',img:16}],
+   impression:['Acute left subdural hematoma, about 9 mm, with about 5 mm rightward midline shift.'],
+   ddx:['Acute subdural hematoma (favored)','Acute epidural hematoma (less likely: crescentic, crosses sutures)'],
+   rec:['Critical result: notify the referring clinician and neurosurgery per local protocol.','Anticoagulation reversal per clinical team.','Short-interval follow-up CT as clinically indicated.'],
+   lim:['Bone window and thin reconstructions not reviewed by the AI.','Synthetic phantom images, offline demo only.']}},
+ {id:'cr1',pid:'DEMO0003',name:'DEMO, CARLOS',age:24,sex:'M',desc:'XR CHEST PA',mod:'CR',d:0,time:'09:05',acc:'ACC2611300003',pri:'URGENT',ind:'Sudden right-sided chest pain after playing football.',ref:'Dr. Demo Urgent Care',station:'DR_ROOM_3',triage:true,
+  series:[{id:'cr1s',desc:'PA ERECT',n:1,w:256,h:288,ps:1.4,wl:[1500,3000],pre:{'Default':[1500,3000],'Soft':[1200,1800],'Bone':[2100,2400]},gen:()=>genCR()}],
+  ai:{crit:'Possible right pneumothorax. Notify the referring clinician.',
+   exam:'Frontal (PA) chest radiograph.',quality:'Adequate inspiration and penetration, no rotation.',comparison:'No prior available.',
+   findings:[
+    {t:'Right apical pneumothorax',loc:'Right hemithorax, apex and lateral',sev:'critical',conf:'high',txt:'Visible visceral pleural line with absent lung markings peripherally. Apical rim about 2.5 cm. No mediastinal shift.',img:1,box:[46,50,48,108]},
+    {t:'Heart size normal',loc:'Cardiomediastinal silhouette',sev:'normal',conf:'moderate',txt:'Cardiothoracic ratio within normal limits.',img:1},
+    {t:'Left lung clear',loc:'Left lung',sev:'normal',conf:'moderate',txt:'No consolidation or effusion.',img:1}],
+   impression:['Right pneumothorax, apical rim about 2.5 cm. No radiographic tension.'],
+   ddx:['Primary spontaneous pneumothorax (favored given age and history)','Skin fold artifact (less likely: line is continuous with absent markings beyond)'],
+   rec:['Notify the referring clinician.','Management per BTS/ACCP guidance and symptoms.','Follow-up radiograph after intervention or observation.'],
+   lim:['Single frontal view.','Synthetic phantom image, offline demo only.']}},
+ {id:'xa1',pid:'DEMO0004',name:'DEMO, DIANA',age:57,sex:'F',desc:'XA CORONARY ANGIOGRAPHY LEFT',mod:'XA',d:0,time:'10:20',acc:'ACC2611300004',pri:'URGENT',ind:'NSTEMI, troponin rising.',ref:'Dr. Demo Cardiology',station:'CATHLAB_1',triage:false,
+  series:[{id:'xa1s',desc:'LAO 40 CRAN 25 (cine 15 fps)',n:24,w:256,h:256,ps:0.3,wl:[1700,2600],pre:{'Default':[1700,2600],'High contrast':[1600,1500]},cine:15,gen:i=>genXA(i)}],
+  ai:{exam:'Left coronary angiography cine run, LAO cranial projection, catheter engaged in the left main.',quality:'Good opacification from frame 6. Mild cardiac motion.',comparison:'No prior available.',
+   findings:[
+    {t:'Severe mid LAD stenosis',loc:'Mid LAD, after first diagonal',sev:'significant',conf:'moderate',txt:'Focal luminal narrowing estimated at about 75 to 80% diameter stenosis, short segment, TIMI 3 flow distally.',img:14,box:[146,124,30,32]},
+    {t:'Left main and LCx without significant stenosis',loc:'LM, LCx, OM1',sev:'normal',conf:'moderate',txt:'No angiographically significant narrowing in this projection.',img:16},
+    {t:'Diagonal branch patent',loc:'D1',sev:'normal',conf:'low',txt:'Patent, small caliber.',img:16}],
+   impression:['Single-vessel disease: severe (about 75 to 80%) mid LAD stenosis.'],
+   ddx:['Atherosclerotic stenosis (favored)','Vasospasm (consider intracoronary nitrate before measuring)','Myocardial bridging (less likely; focal and fixed through the cardiac cycle)'],
+   rec:['Confirm in orthogonal projections; consider QCA or physiology (FFR/iFR).','Revascularization decision per heart team.'],
+   lim:['Single projection reviewed; visual estimate only.','Synthetic phantom cine, offline demo only.']}},
+ {id:'us1',pid:'DEMO0005',name:'DEMO, EMMA',age:45,sex:'F',desc:'US ABDOMEN RUQ',mod:'US',d:1,time:'15:32',acc:'ACC2611290005',pri:'ROUTINE',ind:'Intermittent right upper quadrant pain after meals.',ref:'Dr. Demo Family Medicine',station:'US_ROOM_2',triage:false,
+  series:[{id:'us1s',desc:'GB LONG (cine 20 fps)',n:30,w:256,h:256,ps:0.25,wl:[110,220],pre:{'Default':[110,220],'Bright':[90,170]},cine:20,gen:i=>genUS(i)}],
+  ai:{exam:'Right upper quadrant ultrasound, gallbladder long axis cine.',quality:'Diagnostic.',comparison:'No prior available.',
+   findings:[
+    {t:'Cholelithiasis',loc:'Gallbladder neck/body',sev:'significant',conf:'high',txt:'Echogenic focus about 14 mm with clean posterior acoustic shadowing, consistent with a gallstone.',img:1,box:[112,116,30,40]},
+    {t:'No gallbladder wall thickening',loc:'Gallbladder wall',sev:'normal',conf:'moderate',txt:'Wall about 2 mm. No pericholecystic fluid.',img:1},
+    {t:'Right kidney partly imaged',loc:'Right kidney',sev:'normal',conf:'low',txt:'Upper pole unremarkable where visible.',img:1}],
+   impression:['Cholelithiasis without sonographic signs of acute cholecystitis.'],
+   ddx:['Gallstone (favored)','Polyp (unlikely: shadowing present)'],
+   rec:['Correlate with sonographic Murphy sign (cannot be assessed from images).','Surgical referral if symptoms persist.'],
+   lim:['Single cine clip; CBD not imaged.','Synthetic phantom, offline demo only.']}},
+ {id:'mr1',pid:'DEMO0006',name:'DEMO, FARID',age:39,sex:'M',desc:'MR BRAIN WITHOUT CONTRAST',mod:'MR',d:1,time:'11:10',acc:'ACC2611290006',pri:'ROUTINE',ind:'Chronic headaches, normal neuro exam.',ref:'Dr. Demo Neurology',station:'MR_1_5T',triage:false,
+  series:[{id:'mr1s',desc:'AX T2 FSE',n:24,w:256,h:256,ps:0.9,st:5,wl:[500,1000],pre:{'Default':[500,1000],'Narrow':[600,600]},gen:i=>genHead(i,true)}],
+  ai:{exam:'MRI brain, axial T2 FSE.',quality:'Diagnostic.',comparison:'No prior available.',
+   findings:[
+    {t:'Few punctate T2 hyperintense foci',loc:'Subcortical white matter, bilateral',sev:'incidental',conf:'moderate',txt:'Three punctate foci under 3 mm. Nonspecific; common at this age (e.g. migraine-related or small vessel).',img:13,box:[92,88,16,16]},
+    {t:'Ventricles and sulci normal',loc:'CSF spaces',sev:'normal',conf:'moderate',txt:'Normal size and configuration. No midline shift.',img:12},
+    {t:'No mass effect',loc:'Brain parenchyma',sev:'normal',conf:'moderate',txt:'No mass, hemorrhage signal or extra-axial collection on T2.',img:12}],
+   impression:['No acute intracranial abnormality.','Few nonspecific punctate white matter T2 hyperintensities.'],
+   ddx:['Nonspecific / migraine-associated foci','Small vessel ischemic change (less likely at 39)','Demyelination (unlikely: no typical distribution)'],
+   rec:['No imaging follow-up needed for these foci in this context.'],
+   lim:['Only T2 axial reviewed; no FLAIR, DWI or SWI in this demo.','Synthetic phantom, offline demo only.']}},
+ {id:'nm1',pid:'DEMO0007',name:'DEMO, HENRY',age:71,sex:'M',desc:'NM BONE SCAN WHOLE BODY',mod:'NM',d:2,time:'13:45',acc:'ACC2611280007',pri:'ROUTINE',ind:'Prostate cancer staging, PSA 34.',ref:'Dr. Demo Urology',station:'GAMMA_CAM_1',triage:false,
+  series:[{id:'nm1s',desc:'WB ANT | POST Tc-99m MDP',n:1,w:256,h:256,ps:2.4,wl:[90,190],pre:{'Default':[90,190],'Hot':[150,300]},inv:true,gen:()=>genNM()}],
+  ai:{exam:'Whole-body bone scintigraphy, anterior and posterior, Tc-99m MDP.',quality:'Adequate count statistics.',comparison:'No prior available.',
+   findings:[
+    {t:'Focal uptake, mid thoracic spine',loc:'About T7-T8 vertebral body',sev:'significant',conf:'moderate',txt:'Intense focal uptake on anterior and posterior views.',img:1,box:[58,62,22,22]},
+    {t:'Focal uptake, right posterior rib',loc:'Right posterior 7th rib (approx.)',sev:'significant',conf:'moderate',txt:'Focal, non-linear uptake not typical of fracture.',img:1,box:[196,74,22,22]},
+    {t:'Focal uptake, left ilium',loc:'Left iliac bone',sev:'significant',conf:'moderate',txt:'Focal intense uptake.',img:1,box:[74,110,22,22]}],
+   impression:['Multiple foci of increased uptake (spine, rib, pelvis), suspicious for osseous metastatic disease in this clinical context.'],
+   ddx:['Osseous metastases (favored)','Degenerative change or healing fractures (less likely for this pattern)'],
+   rec:['Correlate with PSMA PET or targeted CT/MRI per oncology.','Compare with any prior bone imaging.'],
+   lim:['Planar imaging; no SPECT.','Synthetic phantom, offline demo only.']}},
+ {id:'ct0',pid:'DEMO0001',name:'DEMO, ALICE',age:61,sex:'F',desc:'CT CHEST WITH CONTRAST',mod:'CT',d:171,time:'14:02',acc:'ACC2506100011',pri:'ROUTINE',ind:'Follow-up of small pulmonary nodule.',ref:'Dr. Demo Pulmonology',station:'CT_SIM_01',triage:false,signed:true,
+  series:[{id:'ct0s',desc:'AX 2.5mm SOFT TISSUE',n:40,w:256,h:256,ps:0.78,st:2.5,wl:[40,400],pre:CTP,gen:i=>genCTChest(i,false,23)}],
+  ai:{exam:'CT chest with contrast, axial 2.5 mm.',quality:'Good.',comparison:'No prior available.',
+   findings:[{t:'No acute findings',loc:'Chest',sev:'normal',conf:'moderate',txt:'Pulmonary arteries opacified without filling defect on sampled slices. Lungs clear.',img:17}],
+   impression:['No acute cardiopulmonary abnormality.'],ddx:[],rec:['Routine follow-up per nodule guidelines.'],lim:['Synthetic phantom, offline demo only.']},
+  report:'EXAM: CT chest with contrast.\nCLINICAL HISTORY: Follow-up of small pulmonary nodule.\nTECHNIQUE: Axial 2.5 mm images after IV contrast.\nCOMPARISON: None.\n\nFINDINGS:\nLungs: Clear. No nodule above 4 mm identified.\nPleura: No effusion or pneumothorax.\nMediastinum: Normal. Pulmonary arteries without filling defect.\nHeart: Normal size.\nBones: No aggressive lesion.\n\nIMPRESSION:\n1. No acute cardiopulmonary abnormality.'}
+];
+const byId=Object.fromEntries(S.map(s=>[s.id,s]));
+
+const TPL={
+ CT:'EXAM: {desc}\nCLINICAL HISTORY: {ind}\nTECHNIQUE: \nCOMPARISON: \n\nFINDINGS:\nLungs / Brain: \nVessels: \nSoft tissues: \nBones: \n\nIMPRESSION:\n1. ',
+ MR:'EXAM: {desc}\nCLINICAL HISTORY: {ind}\nTECHNIQUE: Multiplanar multisequence MRI.\nCOMPARISON: \n\nFINDINGS:\nBrain parenchyma: \nVentricles and extra-axial spaces: \nVascular flow voids: \nOrbits, sinuses, mastoids: \n\nIMPRESSION:\n1. ',
+ US:'EXAM: {desc}\nCLINICAL HISTORY: {ind}\nCOMPARISON: \n\nFINDINGS:\nLiver: \nGallbladder: \nCommon bile duct:  mm\nPancreas: \nRight kidney: \n\nIMPRESSION:\n1. ',
+ CR:'EXAM: {desc}\nCLINICAL HISTORY: {ind}\nCOMPARISON: \n\nFINDINGS:\nLines/tubes: None.\nLungs: \nPleura: \nHeart and mediastinum: \nBones: \n\nIMPRESSION:\n1. ',
+ XA:'PROCEDURE: {desc}\nINDICATION: {ind}\nACCESS: Right radial, 6F.\nCONTRAST:  mL   FLUORO TIME:  min   DAP:  Gy·cm²\n\nFINDINGS:\nLeft main: \nLAD: \nLCx: \nRCA: \nLV function: \n\nCONCLUSION:\n1. \nPLAN: ',
+ NM:'EXAM: {desc}\nCLINICAL HISTORY: {ind}\nRADIOPHARMACEUTICAL: Tc-99m MDP  mCi IV\nCOMPARISON: \n\nFINDINGS:\nAxial skeleton: \nAppendicular skeleton: \nSoft tissue / renal: \n\nIMPRESSION:\n1. '};
+
+/* ---------- persisted state (per-browser convenience only) ---------- */
+const KEY='aipacs-offline-demo-v1';
+let st={reports:{},ai:{},ack:{},chat:{}};
+try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j)st=Object.assign(st,j)}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+for(const s of S){if(s.triage&&!st.ai[s.id])st.ai[s.id]={at:Date.now()-((s.d*24+1)*36e5),auto:true};if(s.signed&&!st.reports[s.id])st.reports[s.id]={text:s.report,signedBy:'Dr. Demo Radiologist',signedAt:Date.now()-s.d*864e5,add:[]}}
+function status(s){const r=st.reports[s.id];if(r?.signedAt)return['Signed','st-signed'];if(r?.text)return['Draft','st-draft'];if(st.ai[s.id])return['AI ready','st-ai'];return['Unread','st-unread']}
+const isCrit=s=>s.ai.crit&&st.ai[s.id]&&!st.reports[s.id]?.signedAt;
+
+function toast(t){document.querySelectorAll('.toast').forEach(x=>x.remove());const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),2200)}
+
+/* ---------- worklist ---------- */
+let wf={q:'',mod:'All',stat:'All'};
+function worklist(){
+  stopAll();
+  const crit=S.filter(s=>isCrit(s)&&!st.ack[s.id]);
+  const mods=['All',...new Set(S.map(s=>s.mod))];
+  const rows=S.filter(s=>{
+    const q=wf.q.toLowerCase();
+    if(q&&!(s.name+s.pid+s.acc+s.desc).toLowerCase().includes(q))return false;
+    if(wf.mod!=='All'&&s.mod!==wf.mod)return false;
+    if(wf.stat!=='All'&&status(s)[0]!==wf.stat)return false;return true})
+   .sort((a,b)=>(isCrit(b)-isCrit(a))||(({STAT:0,URGENT:1,ROUTINE:2})[a.pri]-({STAT:0,URGENT:1,ROUTINE:2})[b.pri])||a.d-b.d);
+  const cnt=k=>S.filter(s=>status(s)[0]===k).length;
+  $('#main').innerHTML=`<div class="wrap">
+   <h1>Worklist</h1>
+   <p class="lede">Synthetic studies from CT, MR, ultrasound, X-ray, cath lab and nuclear medicine. Open one to scroll, window, measure, run the AI read and sign a report. Nothing leaves this page.</p>
+   ${crit.length?`<section class="alerts" aria-live="polite"><h2>AI critical alerts (${crit.length})</h2>${crit.map(s=>`<div class="alert"><span class="chip crit">CRITICAL</span><span class="t"><b>${esc(s.name)}</b> · ${esc(s.desc)}<br><span class="small">${esc(s.ai.crit)}</span></span><button class="sm" data-open="${s.id}">Open study</button><button class="ghost sm" data-ack="${s.id}">Acknowledge</button></div>`).join('')}</section>`:''}
+   <div class="stats">
+    <div class="stat"><b>${S.length}</b><span class="muted small">Studies</span></div>
+    <div class="stat"><b>${cnt('Unread')+cnt('AI ready')}</b><span class="muted small">To read</span></div>
+    <div class="stat"><b style="color:var(--crit)">${S.filter(isCrit).length}</b><span class="muted small">AI critical</span></div>
+    <div class="stat"><b>${cnt('Draft')}</b><span class="muted small">Drafts</span></div>
+    <div class="stat"><b style="color:var(--ok)">${cnt('Signed')}</b><span class="muted small">Signed</span></div>
+   </div>
+   <div class="filters">
+    <input id="q" type="search" placeholder="Search name, patient ID, accession, description" value="${esc(wf.q)}" aria-label="Search">
+    <select id="fm" aria-label="Modality">${mods.map(m=>`<option ${m===wf.mod?'selected':''}>${m}</option>`).join('')}</select>
+    <select id="fs" aria-label="Status">${['All','Unread','AI ready','Draft','Signed'].map(m=>`<option ${m===wf.stat?'selected':''}>${m}</option>`).join('')}</select>
+   </div>
+   <div class="card scroll"><table>
+    <thead><tr><th>Priority</th><th>Patient</th><th class="hide-s">ID</th><th>Study</th><th>Mod</th><th class="hide-s">Date</th><th class="hide-s">Accession</th><th class="hide-s">Images</th><th>Status</th></tr></thead>
+    <tbody>${rows.map(s=>{const [t,c]=status(s);return`<tr tabindex="0" data-open="${s.id}">
+     <td>${isCrit(s)?'<span class="chip crit">CRITICAL</span>':s.pri==='STAT'?'<span class="chip crit">STAT</span>':s.pri==='URGENT'?'<span class="chip urgent">URGENT</span>':'<span class="muted small">Routine</span>'}</td>
+     <td><span class="nm">${esc(s.name)}</span><br><span class="muted tiny">${s.age}${s.sex}</span></td>
+     <td class="hide-s muted small nowrap">${s.pid}</td>
+     <td>${esc(s.desc)}</td>
+     <td><span class="chip mod">${s.mod}</span></td>
+     <td class="hide-s nowrap small">${dstr(s.d)} ${s.time}</td>
+     <td class="hide-s muted small">${s.acc}</td>
+     <td class="hide-s small">${s.series.reduce((n,x)=>n+x.n,0)}</td>
+     <td><span class="chip ${c}">${t}</span></td></tr>`}).join('')||'<tr><td colspan="9" class="muted">No studies match these filters.</td></tr>'}</tbody></table></div>
+   <div class="row"><button class="ghost sm" id="reset">Reset demo</button><span class="muted small">Your drafts and signatures are kept in this browser only.</span></div>
+  </div>`;
+  $('#q').oninput=e=>{wf.q=e.target.value;const p=e.target.selectionStart;worklist();const q=$('#q');q.focus();q.setSelectionRange(p,p)};
+  $('#fm').onchange=e=>{wf.mod=e.target.value;worklist()};
+  $('#fs').onchange=e=>{wf.stat=e.target.value;worklist()};
+  $('#reset').onclick=e=>{if(e.target.dataset.c){try{localStorage.removeItem(KEY)}catch(x){}location.hash='#worklist';location.reload()}else{e.target.dataset.c=1;e.target.textContent='Click again to erase drafts';e.target.className='danger sm'}};
+  $('#main').querySelectorAll('[data-open]').forEach(el=>{el.onclick=e=>{if(e.target.closest('[data-ack]'))return;location.hash='#study-'+el.dataset.open};el.onkeydown=e=>{if(e.key==='Enter')location.hash='#study-'+el.dataset.open}});
+  $('#main').querySelectorAll('[data-ack]').forEach(el=>el.onclick=()=>{st.ack[el.dataset.ack]=Date.now();save();worklist();toast('Alert acknowledged and logged')});
+}
+
+/* ---------- viewport ---------- */
+const frames=new Map();
+function frame(se,i){const k=se.id+':'+i;if(!frames.has(k))frames.set(k,se.gen(i));return frames.get(k)}
+class Viewport{
+  constructor(el,study,se,label){
+    this.el=el;this.s=study;this.se=se;this.label=label;
+    el.innerHTML=`<canvas></canvas><div class="ov tl"></div><div class="ov tr"></div><div class="ov bl"></div><div class="ov br"></div>${label?`<div class="tag">${esc(label)}</div>`:''}${se.n>1?`<input type="range" min="1" max="${se.n}" value="1" aria-label="Image number">`:''}`;
+    this.cv=$('canvas',el);this.ctx=this.cv.getContext('2d');this.off=document.createElement('canvas');this.off.width=se.w;this.off.height=se.h;this.octx=this.off.getContext('2d');this.img=this.octx.createImageData(se.w,se.h);
+    this.meas={};this.reset();
+    this.range=$('input',el);if(this.range)this.range.oninput=e=>this.go(+e.target.value-1);
+    this.ro=new ResizeObserver(()=>this.draw());this.ro.observe(el);
+    let drag=null;
+    el.onpointerdown=e=>{if(e.target.tagName==='INPUT')return;setActive(this);el.setPointerCapture(e.pointerId);const p=this.toImg(e);
+      drag={x:e.clientX,y:e.clientY,wc:this.wc,ww:this.ww,z:this.zoom,px:this.px,py:this.py,p0:p};
+      if(tool==='measure'){(this.meas[this.i]=this.meas[this.i]||[]).push([p,p]);}};
+    el.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+      if(tool==='wl'){this.ww=Math.max(1,drag.ww+dx*this.ww0/250);this.wc=drag.wc+dy*this.ww0/400}
+      else if(tool==='pan'){this.px=drag.px+dx;this.py=drag.py+dy}
+      else if(tool==='zoom'){this.zoom=Math.max(.25,Math.min(12,drag.z*Math.exp(-dy/150)))}
+      else if(tool==='measure'){const m=this.meas[this.i];m[m.length-1][1]=this.toImg(e)}
+      else if(tool==='scroll'){this.go(this.i+Math.round(dy/8)-(drag.si??(drag.si=0)));drag.si=Math.round(dy/8)}
+      this.draw()};
+    el.onpointerup=el.onpointercancel=()=>{if(drag&&tool==='measure'){const m=this.meas[this.i],l=m[m.length-1];if(Math.hypot(l[1][0]-l[0][0],l[1][1]-l[0][1])<2)m.pop();this.draw()}drag=null};
+    el.onwheel=e=>{e.preventDefault();setActive(this);if(e.ctrlKey){this.zoom=Math.max(.25,Math.min(12,this.zoom*Math.exp(-e.deltaY/300)));this.draw()}else this.go(this.i+(e.deltaY>0?1:-1))};
+    el.ondblclick=()=>{this.zoom=1;this.px=this.py=0;this.draw()};
+  }
+  reset(){this.i=this.i||0;[this.wc,this.ww]=this.se.wl;this.ww0=this.se.wl[1];this.zoom=1;this.px=this.py=0;this.inv=!!this.se.inv;this.preset=Object.keys(this.se.pre)[0];this.draw?.()}
+  go(i){i=Math.max(0,Math.min(this.se.n-1,i));if(i===this.i&&this.drawn)return;this.i=i;if(this.range)this.range.value=i+1;this.draw();if(sync&&this.other&&this.other.se.n===this.se.n&&this.other.i!==i)this.other.go(i)}
+  geo(){const r=this.el.getBoundingClientRect(),sc=Math.min(r.width/this.se.w,r.height/this.se.h)*0.96*this.zoom;return{r,sc,dx:(r.width-this.se.w*sc)/2+this.px,dy:(r.height-this.se.h*sc)/2+this.py}}
+  toImg(e){const g=this.geo();return[(e.clientX-g.r.left-g.dx)/g.sc,(e.clientY-g.r.top-g.dy)/g.sc]}
+  draw(){
+    const {r,sc,dx,dy}=this.geo();if(!r.width)return;this.drawn=1;
+    const dpr=window.devicePixelRatio||1;if(this.cv.width!==Math.round(r.width*dpr)||this.cv.height!==Math.round(r.height*dpr)){this.cv.width=Math.round(r.width*dpr);this.cv.height=Math.round(r.height*dpr)}
+    const a=frame(this.se,this.i),d=this.img.data,lo=this.wc-this.ww/2,k=255/this.ww,inv=this.inv;
+    for(let p=0,q=0;p<a.length;p++,q+=4){let g=(a[p]-lo)*k;g=g<0?0:g>255?255:g;if(inv)g=255-g;d[q]=d[q+1]=d[q+2]=g;d[q+3]=255}
+    this.octx.putImageData(this.img,0,0);
+    const c=this.ctx;c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle='#000';c.fillRect(0,0,r.width,r.height);c.imageSmoothingEnabled=sc<3;c.drawImage(this.off,dx,dy,this.se.w*sc,this.se.h*sc);
+    const P=(x,y)=>[dx+x*sc,dy+y*sc];
+    if(aiOverlay&&!this.label&&st.ai[this.s.id])for(const f of this.s.ai.findings){if(!f.box)continue;if(this.se.n>1&&!this.se.cine&&Math.abs(f.img-1-this.i)>3)continue;if(this.se.cine&&this.i<f.img-6)continue;
+      const [x,y]=P(f.box[0],f.box[1]),col=f.sev==='critical'?'#ef4444':f.sev==='significant'?'#fbbf24':'#34d399';c.strokeStyle=col;c.lineWidth=1.5;c.setLineDash([5,3]);c.strokeRect(x,y,f.box[2]*sc,f.box[3]*sc);c.setLineDash([]);
+      c.font='600 11.5px system-ui,sans-serif';const t='AI: '+f.t.split(',')[0];const tw=c.measureText(t).width;c.fillStyle='rgba(0,0,0,.7)';c.fillRect(x,y-17,tw+8,16);c.fillStyle=col;c.fillText(t,x+4,y-5)}
+    for(const [p0,p1] of this.meas[this.i]||[]){const [x0,y0]=P(...p0),[x1,y1]=P(...p1),mm=Math.hypot(p1[0]-p0[0],p1[1]-p0[1])*this.se.ps;
+      c.strokeStyle='#4ade80';c.lineWidth=1.5;c.beginPath();c.moveTo(x0,y0);c.lineTo(x1,y1);c.stroke();for(const [x,y] of [[x0,y0],[x1,y1]]){c.beginPath();c.arc(x,y,3,0,7);c.stroke()}
+      c.font='600 12px ui-monospace,monospace';const t=mm.toFixed(1)+' mm';c.fillStyle='rgba(0,0,0,.7)';c.fillRect(x1+6,y1-8,c.measureText(t).width+8,16);c.fillStyle='#4ade80';c.fillText(t,x1+10,y1+4)}
+    const s=this.s,se=this.se,ov=this.el.querySelectorAll('.ov');
+    const nar=r.width<520;
+    ov[0].textContent=nar?s.name:`${s.name}\n${s.pid}  ${s.age}${s.sex}\n${s.acc}`;
+    ov[1].textContent=nar?(this.label?'':`${dstr(s.d)}`):`${s.station}\n${dstr(s.d)} ${s.time}\n${s.mod}  ${se.desc}`;
+    ov[2].textContent=`Im ${this.i+1}/${se.n}${se.st?`  ${se.st}mm`:''}\nZoom ${(sc).toFixed(2)}x`;
+    ov[3].textContent=`W ${Math.round(this.ww)}  L ${Math.round(this.wc)}${this.inv?'  INV':''}`+(nar?'':`\n${se.ps} mm/px`);
+  }
+  destroy(){this.ro.disconnect();clearInterval(this.cine)}
+}
+
+/* ---------- study page ---------- */
+let vps=[],active=null,tool='wl',aiOverlay=true,sync=true,cur=null,tab='ai',playing=false;
+function stopAll(){vps.forEach(v=>v.destroy());vps=[];playing=false}
+function setActive(v){active=v;vps.forEach(x=>x.el.classList.toggle('active',x===v&&vps.length>1));syncTools()}
+function syncTools(){if(!active)return;const p=$('#pre');if(p){p.innerHTML=Object.keys(active.se.pre).map(k=>`<option>${esc(k)}</option>`).join('');p.value=active.preset}
+  const pb=$('#play');if(pb){pb.disabled=active.se.n<2;pb.textContent=playing?'Stop':'Cine'}}
+function study(id){
+  stopAll();const s=byId[id];if(!s){location.hash='#worklist';return}cur=s;
+  const [t,c]=status(s);const prior=s.prior&&byId[s.prior];
+  $('#main').innerHTML=`
+  <div class="pbar">
+   <div class="who"><b>${esc(s.name)}</b><span class="muted small">${s.pid} · ${s.age}y ${s.sex} · Ref: ${esc(s.ref)}</span></div>
+   <div><b class="small">${esc(s.desc)}</b><br><span class="muted small">${dstr(s.d)} ${s.time} · ${s.acc} · ${s.series.length} series · ${s.series.reduce((n,x)=>n+x.n,0)} images</span></div>
+   <span class="chip mod">${s.mod}</span><span class="chip ${c}" id="stchip">${t}</span>${isCrit(s)?'<span class="chip crit">AI CRITICAL</span>':''}
+   <span class="sp"></span>
+   ${prior?`<button class="ghost sm ${''}" id="cmp">Compare with prior (${dstr(prior.d)})</button>`:''}
+   <button class="ghost sm" id="back">Back to worklist</button>
+  </div>
+  <div class="study">
+   <div class="rail">${s.series.map((se,i)=>`<button class="ser ${i?'':'on'}" data-se="${i}"><canvas width="56" height="56"></canvas><span class="d"><b>${s.mod} · S${i+1}</b><br>${esc(se.desc)}<br><span class="muted">${se.n} img</span></span></button>`).join('')}
+    ${prior?`<div class="muted tiny" style="margin-top:6px">Prior study</div><button class="ser" id="priorSer"><canvas width="56" height="56"></canvas><span class="d"><b>${dstr(prior.d)}</b><br>${esc(prior.desc)}<br><span class="muted">Signed</span></span></button>`:''}</div>
+   <div class="vwrap">
+    <div class="tools" role="toolbar" aria-label="Viewer tools">
+     ${[['wl','W/L'],['pan','Pan'],['zoom','Zoom'],['scroll','Scroll'],['measure','Measure']].map(([k,l])=>`<button class="ghost sm ${tool===k?'on':''}" data-tool="${k}">${l}</button>`).join('')}
+     <span class="sep"></span>
+     <select id="pre" aria-label="Window preset" class="sm"></select>
+     <button class="ghost sm" id="inv">Invert</button>
+     <button class="ghost sm" id="play">Cine</button>
+     <button class="ghost sm ${aiOverlay?'on':''}" id="aio">AI marks</button>
+     <button class="ghost sm" id="clr">Clear</button>
+     <button class="ghost sm" id="rst">Reset</button>
+    </div>
+    <div class="vps" id="vps"></div>
+   </div>
+   <div class="side">
+    <div class="tabs" role="tablist"><button data-tab="ai" class="${tab==='ai'?'on':''}">AI Assistant</button><button data-tab="rep" class="${tab==='rep'?'on':''}">Report</button></div>
+    <div class="pane" id="pane"></div>
+   </div>
+  </div>`;
+  const box=$('#vps');
+  const mk=(st_,se,label)=>{const d=document.createElement('div');d.className='vp';box.append(d);const v=new Viewport(d,st_,se,label);vps.push(v);return v};
+  const v0=mk(s,s.series[0]);
+  if(s.series[0].n>1)v0.go(Math.floor((s.ai.findings.find(f=>f.box)?.img||1)-1));
+  setActive(v0);
+  s.series.forEach((se,i)=>thumb($(`.ser[data-se="${i}"] canvas`),se));
+  if(prior)thumb($('#priorSer canvas'),prior.series[0]);
+  const compare=()=>{if(vps.length>1){vps[1].destroy();vps[1].el.remove();vps.length=1;box.classList.remove('two');$('#cmp').classList.remove('on');setActive(vps[0]);vps[0].draw();return}
+    box.classList.add('two');const v=mk(prior,prior.series[0],'PRIOR '+dstr(prior.d));v.wc=vps[0].wc;v.ww=vps[0].ww;vps[0].other=v;v.other=vps[0];v.go(vps[0].i);$('#cmp').classList.add('on');requestAnimationFrame(()=>vps.forEach(x=>x.draw()))};
+  if(prior){$('#cmp').onclick=compare;$('#priorSer').onclick=()=>{if(vps.length<2)compare()}}
+  $('#main').querySelectorAll('.ser[data-se]').forEach(b=>b.onclick=()=>{const se=s.series[+b.dataset.se];vps[0].destroy();vps[0].el.remove();box.innerHTML='';vps=[];box.classList.remove('two');setActive(mk(s,se))});
+  $('#back').onclick=()=>location.hash='#worklist';
+  $('#main').querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{tool=b.dataset.tool;$('#main').querySelectorAll('[data-tool]').forEach(x=>x.classList.toggle('on',x===b))});
+  $('#pre').onchange=e=>{const v=active,w=v.se.pre[e.target.value];v.preset=e.target.value;[v.wc,v.ww]=w;v.ww0=w[1];v.draw()};
+  $('#inv').onclick=()=>{active.inv=!active.inv;active.draw()};
+  $('#aio').onclick=e=>{aiOverlay=!aiOverlay;e.target.classList.toggle('on',aiOverlay);vps.forEach(v=>v.draw())};
+  $('#clr').onclick=()=>{vps.forEach(v=>{v.meas={};v.draw()})};
+  $('#rst').onclick=()=>{vps.forEach(v=>v.reset())};
+  $('#play').onclick=()=>{const v=active;if(playing){vps.forEach(x=>clearInterval(x.cine));playing=false}else{playing=true;v.cine=setInterval(()=>v.go((v.i+1)%v.se.n),1000/(v.se.cine||10))}syncTools()};
+  $('#main').querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;$('#main').querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('on',x===b));pane()});
+  syncTools();pane();
+}
+function thumb(cv,se){const a=frame(se,Math.floor(se.n/2)),o=document.createElement('canvas');o.width=se.w;o.height=se.h;const x=o.getContext('2d'),im=x.createImageData(se.w,se.h);const lo=se.wl[0]-se.wl[1]/2;
+  for(let p=0;p<a.length;p++){let g=(a[p]-lo)*255/se.wl[1];g=g<0?0:g>255?255:g;if(se.inv)g=255-g;im.data[p*4]=im.data[p*4+1]=im.data[p*4+2]=g;im.data[p*4+3]=255}
+  x.putImageData(im,0,0);const c=cv.getContext('2d'),sc=Math.min(56/se.w,56/se.h);c.fillStyle='#000';c.fillRect(0,0,56,56);c.drawImage(o,(56-se.w*sc)/2,(56-se.h*sc)/2,se.w*sc,se.h*sc)}
+function jump(img){const v=vps[0];v.go(img-1);setActive(v)}
+
+/* ---------- AI + report panes ---------- */
+function pane(){const s=cur,p=$('#pane');if(!p)return;tab==='ai'?aiPane(s,p):repPane(s,p)}
+function readHTML(s){const a=s.ai,r=st.ai[s.id];return`
+  <div class="muted tiny">${r.auto?'Auto-triage on arrival':'Requested by reader'} · ${tstr(r.at)} · offline demo model</div>
+  ${a.crit?`<div class="calert"><b>Critical alert.</b> ${esc(a.crit)}${st.ack[s.id]?`<div class="tiny" style="margin-top:4px">Acknowledged ${tstr(st.ack[s.id])}</div>`:`<div class="row"><button class="danger sm" id="ack">Acknowledge alert</button></div>`}</div>`:''}
+  <div class="sec">Exam</div><div>${esc(a.exam)}</div><div class="muted small">Quality: ${esc(a.quality)}</div>
+  <div class="sec">Comparison</div><div>${esc(a.comparison)}</div>
+  <div class="sec">Findings</div>${a.findings.map(f=>`<div class="find ${f.sev}"><h4>${esc(f.t)} <span class="chip ${f.sev==='critical'?'crit':f.sev==='significant'?'urgent':''}">${f.sev}</span><span class="chip">conf: ${f.conf}</span></h4><div class="muted small">${esc(f.loc)}</div><p>${esc(f.txt)}</p><button class="ghost sm" data-img="${f.img}">Show image ${f.img}</button></div>`).join('')}
+  <div class="sec">Impression</div><ol>${a.impression.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>
+  ${a.ddx.length?`<div class="sec">Differential</div><ul>${a.ddx.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
+  <div class="sec">Recommendations</div><ul>${a.rec.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+  <div class="sec">Limitations</div><ul class="small muted">${a.lim.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+  <div class="row"><button class="secondary ghost sm" id="usedraft">Copy draft into report</button><button class="ghost sm" id="rerun">Re-run analysis</button></div>
+  <div class="sec">Ask about this study</div>
+  <div class="chat" id="chat">${(st.chat[s.id]||[]).map(m=>`<div class="msg ${m.r}">${esc(m.t)}</div>`).join('')}</div>
+  <form class="chatform" id="cf"><input id="cq" placeholder="e.g. How big is it? What else could it be?" aria-label="Question" autocomplete="off"><button class="sm">Ask</button></form>
+  <div class="row">${['Size?','Differential?','Compare with prior?','Next step?'].map(q=>`<button class="ghost sm" data-q="${q}">${q}</button>`).join('')}</div>`}
+function aiPane(s,p){
+  const r=st.ai[s.id];
+  p.innerHTML=`<div class="disc"><b>Decision support only.</b> AI-generated draft, not a diagnosis. A qualified clinician must review it against the full study.<br><span class="tiny">Offline demo: the read below is scripted, no AI model is called.</span></div>
+   ${r?readHTML(s):`<div class="sec">Clinical indication</div><div>${esc(s.ind)}</div><div class="row"><button id="run">Run AI analysis</button></div><div class="steps" id="steps"></div>`}`;
+  if(!r){$('#run').onclick=()=>runAI(s);return}
+  $('#ack')&&($('#ack').onclick=()=>{st.ack[s.id]=Date.now();save();aiPane(s,p);toast('Alert acknowledged and logged')});
+  p.querySelectorAll('[data-img]').forEach(b=>b.onclick=()=>jump(+b.dataset.img));
+  $('#usedraft').onclick=()=>{const rp=st.reports[s.id]||{};if(rp.signedAt){toast('Report already signed. Use an addendum.');return}rp.text=draftFromAI(s);st.reports[s.id]=rp;save();tab='rep';$('#main').querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('on',x.dataset.tab==='rep'));pane();updChip();toast('AI draft inserted. Review and edit before signing.')};
+  $('#rerun').onclick=()=>{delete st.ai[s.id];save();runAI(s)};
+  const ask=q=>{q=q.trim();if(!q)return;const c=st.chat[s.id]=st.chat[s.id]||[];c.push({r:'u',t:q});const ans={r:'a',t:''};c.push(ans);save();aiPane(s,p);
+    const full=answer(s,q);let i=0;const box=$('#chat').lastElementChild;const tm=setInterval(()=>{i+=6;ans.t=full.slice(0,i);if(box)box.textContent=ans.t;if(i>=full.length){clearInterval(tm);ans.t=full;save()}},18);};
+  $('#cf').onsubmit=e=>{e.preventDefault();ask($('#cq').value)};
+  p.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>ask(b.dataset.q));
+}
+function runAI(s){
+  const p=$('#pane');aiPane(s,p);const b=$('#run');b.disabled=true;b.textContent='Analyzing...';
+  const steps=['De-identifying DICOM metadata (names, IDs, dates removed)','Blacking out burned-in text regions',`Sampling ${Math.min(24,s.series[0].n)} of ${s.series[0].n} images${s.mod==='CT'?' in 2 window presets':''}`,s.prior?'Adding prior study for comparison':'No prior study found','Generating structured draft read'];
+  let i=0;const tick=()=>{const el=$('#steps');if(!el)return;el.innerHTML=steps.map((t,k)=>`<div class="${k<i?'done':''}">${k<i?'✓':k===i?'…':'○'} ${esc(t)}</div>`).join('');
+    if(i++<steps.length)setTimeout(tick,450);else{st.ai[s.id]={at:Date.now()};save();aiPane(s,p);updChip();vps.forEach(v=>v.draw())}};tick();
+}
+function answer(s,q){const a=s.ai,l=q.toLowerCase(),F=a.findings[0];let t;
+  if(/size|big|measure|mm|cm/.test(l))t=`${F.t}: ${F.txt}\n\nUse the Measure tool on image ${F.img} to confirm the measurement yourself; my estimate comes from sampled images.`;
+  else if(/differ|ddx|else|could/.test(l))t=a.ddx.length?'Differential, most to least likely:\n'+a.ddx.map((x,i)=>`${i+1}. ${x}`).join('\n'):'No meaningful differential: the sampled images look normal. A normal sample does not exclude disease.';
+  else if(/prior|compar|change|before/.test(l))t=s.prior?a.comparison+`\n\nClick "Compare with prior" above to view both studies side by side with linked scrolling.`:'There is no prior study for this patient in the archive.';
+  else if(/next|recommend|plan|do|manage/.test(l))t='Suggested next steps:\n'+a.rec.map(x=>'• '+x).join('\n')+'\n\nFinal management is a clinical decision.';
+  else if(/sure|confiden|certain/.test(l))t=a.findings.map(f=>`• ${f.t}: ${f.conf} confidence`).join('\n')+'\n\nConfidence reflects sampled images only.';
+  else t=`Here is the short version: ${a.impression.join(' ')}\n\nTry asking about size, differential, comparison with prior, confidence or next steps.`;
+  return t+'\n\n(Offline demo: scripted answer.)'}
+function draftFromAI(s){const a=s.ai;return`EXAM: ${s.desc}\nCLINICAL HISTORY: ${s.ind}\nCOMPARISON: ${a.comparison}\n\nFINDINGS:\n${a.findings.map(f=>`${f.loc}: ${f.txt}`).join('\n')}\n\nIMPRESSION:\n${a.impression.map((x,i)=>`${i+1}. ${x}`).join('\n')}\n\nRECOMMENDATIONS:\n${a.rec.map(x=>'- '+x).join('\n')}\n\n[AI-assisted draft. Reviewed and edited by the signing radiologist.]`}
+function updChip(){const c=$('#stchip');if(c&&cur){const [t,k]=status(cur);c.textContent=t;c.className='chip '+k}}
+function repPane(s,p){
+  const r=st.reports[s.id]||{};
+  if(r.signedAt){
+    p.innerHTML=`<div class="signed"><b>Final.</b> Signed by ${esc(r.signedBy)} · ${tstr(r.signedAt)}</div><div class="rtext">${esc(r.text)}</div>
+     ${(r.add||[]).map(x=>`<div class="addm"><b>ADDENDUM</b> · ${esc(x.by)} · ${tstr(x.at)}\n${esc(x.t)}</div>`).join('')}
+     <div class="sec">Add addendum</div><textarea id="adt" rows="4" placeholder="Correction or additional information. The signed report stays unchanged."></textarea>
+     <div class="row"><button class="sm" id="adb">Sign addendum</button><button class="ghost sm" id="prt">Print / save PDF</button></div>`;
+    $('#adb').onclick=()=>{const t=$('#adt').value.trim();if(!t){toast('Write the addendum first');return}(r.add=r.add||[]).push({t,by:r.signedBy,at:Date.now()});save();repPane(s,p);toast('Addendum signed')};
+    $('#prt').onclick=()=>printRep(s);return}
+  p.innerHTML=`<div class="row" style="margin-top:0"><label class="small muted" for="tpl">Template</label><select id="tpl"><option value="">Choose...</option><option value="${s.mod}">${s.mod} standard</option>${st.ai[s.id]?'<option value="ai">AI draft</option>':''}</select><span class="sp" style="flex:1"></span><span class="muted tiny" id="saved"></span></div>
+   <textarea id="rt" rows="18" placeholder="Dictate or type the report, or choose a template above.">${esc(r.text||'')}</textarea>
+   <div class="row"><button class="ghost sm" id="sv">Save draft</button><button class="sm" id="sg">Sign report</button></div>
+   <div id="sgbox"></div>`;
+  const rt=$('#rt');let tm;
+  const keep=()=>{const o=st.reports[s.id]||{};o.text=rt.value;st.reports[s.id]=o;save();$('#saved').textContent='Draft saved';updChip()};
+  rt.oninput=()=>{clearTimeout(tm);tm=setTimeout(keep,600)};
+  $('#tpl').onchange=e=>{const v=e.target.value;if(!v)return;if(rt.value.trim()&&!rt.dataset.ok){rt.dataset.ok=1;toast('Choose again to replace the current text');e.target.value='';return}
+    rt.value=v==='ai'?draftFromAI(s):TPL[v].replace('{desc}',s.desc).replace('{ind}',s.ind);delete rt.dataset.ok;keep();e.target.value=''};
+  $('#sv').onclick=()=>{keep();toast('Draft saved')};
+  $('#sg').onclick=()=>{if(!rt.value.trim()){toast('The report is empty');return}
+    $('#sgbox').innerHTML=`<div class="card pad" style="padding:10px;margin-top:10px"><label class="small muted" for="sgn">Type your name to sign. Signed reports can only be changed with an addendum.</label><div class="row"><input id="sgn" value="Dr. Demo Radiologist" style="flex:1"><button class="sm" id="sgc">Confirm and sign</button><button class="ghost sm" id="sgx">Cancel</button></div></div>`;
+    $('#sgx').onclick=()=>$('#sgbox').innerHTML='';
+    $('#sgc').onclick=()=>{const n=$('#sgn').value.trim();if(!n)return;st.reports[s.id]={text:rt.value,signedBy:n,signedAt:Date.now(),add:[]};save();repPane(s,p);updChip();$('.pbar .chip.crit')?.remove();toast('Report signed')}};
+}
+function printRep(s){const r=st.reports[s.id];$('#print').innerHTML=`<h2>AI PACS · Radiology report</h2><p><b>${esc(s.name)}</b> · ${s.pid} · ${s.age}${s.sex}<br>${esc(s.desc)} · ${dstr(s.d)} · ${s.acc}<br>Referring: ${esc(s.ref)}</p><pre>${esc(r.text)}</pre>${(r.add||[]).map(x=>`<h3>Addendum · ${tstr(x.at)}</h3><pre>${esc(x.t)}</pre>`).join('')}<p>Electronically signed by ${esc(r.signedBy)}, ${tstr(r.signedAt)}</p><p style="font-size:9pt">Synthetic demo data. Not a real patient.</p>`;try{window.print()}catch(e){toast('Printing is not available here')}}
+
+/* ---------- about ---------- */
+function about(){stopAll();$('#main').innerHTML=`<div class="wrap" style="max-width:860px">
+  <h1>About this offline demo</h1>
+  <p class="lede">A single HTML file that shows how the AI PACS works, with no server, no internet and no real patient data. Copy it to a laptop or USB stick and open it in any modern browser.</p>
+  <div class="card" style="padding:14px 16px">
+   <div class="sec" style="margin-top:0">What you can try</div>
+   <ul><li>Worklist with search, modality and status filters, priority sorting and AI critical alerts.</li>
+   <li>Viewer: scroll (wheel, slider or arrow keys), window/level drag and presets (lung, bone, brain, subdural...), pan, zoom, length measurement in mm, invert, cine for ultrasound and cath lab runs.</li>
+   <li>Side-by-side comparison with a prior CT, with linked scrolling.</li>
+   <li>AI assistant: structured draft read with findings linked to images and boxes on the images, critical alert acknowledgement, follow-up questions.</li>
+   <li>Reports: modality templates, insert AI draft, autosave, sign, addenda, print to PDF.</li></ul>
+   <div class="sec">What is simulated</div>
+   <ul><li>Images are mathematical phantoms drawn in your browser, not real scans or DICOM files.</li>
+   <li>AI reads and answers are pre-written. The real system sends de-identified images to Claude and returns a draft like these for a radiologist to review.</li>
+   <li>Drafts and signatures stay in this browser only.</li></ul>
+   <div class="sec">Keyboard</div>
+   <ul class="small"><li>Up/Down or PageUp/PageDown: previous/next image · I: invert · R: reset · Space: cine · Ctrl + wheel: zoom · Double-click: fit</li></ul>
+  </div>
+  <p class="foot">Not a medical device. All names, IDs and images are synthetic. The full system (Orthanc archive, OHIF viewer, DICOM from real modalities, Claude AI) runs with Docker; see the project README.</p></div>`}
+
+/* ---------- routing + keys ---------- */
+function route(){const h=location.hash.slice(1)||'worklist';$('#navWl').classList.toggle('on',h==='worklist'||h.startsWith('study'));$('#navAb').classList.toggle('on',h==='about');
+  if(h.startsWith('study-'))study(h.slice(6));else if(h==='about')about();else worklist();$('#main').scrollTop=0}
+window.addEventListener('hashchange',route);
+document.addEventListener('keydown',e=>{if(!active||!vps.length||/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))return;
+  const k=e.key;if(k==='ArrowDown'||k==='PageDown'||k==='ArrowRight'){active.go(active.i+1);e.preventDefault()}else if(k==='ArrowUp'||k==='PageUp'||k==='ArrowLeft'){active.go(active.i-1);e.preventDefault()}
+  else if(k==='i'){active.inv=!active.inv;active.draw()}else if(k==='r'){active.reset()}else if(k===' '){$('#play')?.click();e.preventDefault()}});
+route();
+}
+</script>
+</body>
+</html>
