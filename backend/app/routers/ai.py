@@ -15,6 +15,7 @@ from ..auth import audit, current_user, require_roles
 from ..config import settings
 from ..db import SessionLocal, get_db
 from ..models import AIAnalysis, ChatMessage, User, utcnow
+from ..security import rate_limit
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
 log = logging.getLogger("pacs.ai")
@@ -57,7 +58,8 @@ class AnalyzeIn(BaseModel):
 def analyze_study(study_id: str, body: AnalyzeIn, request: Request, db: Session = Depends(get_db),
                   user: User = Depends(require_roles(*AI_ROLES))):
     _require_ai()
-    audit(db, request, user, "ai.analyze", "study", study_id)
+    rate_limit(f"ai:{user.id}", settings.ai_rate_per_hour, 3600, "AI requests")
+    audit(db, request, user, "ai.analyze", "study", study_id, {"deidentified": True})
     try:
         a = service.run_analysis(db, study_id, body.clinical_question, user.id,
                                  include_prior=body.include_prior)
@@ -128,6 +130,7 @@ def chat(study_id: str, body: ChatIn, request: Request, db: Session = Depends(ge
          user: User = Depends(require_roles(*AI_ROLES))):
     """Follow-up Q&A about the study, streamed as Server-Sent Events."""
     _require_ai()
+    rate_limit(f"ai:{user.id}", settings.ai_rate_per_hour, 3600, "AI requests")
     prior = list(db.scalars(select(ChatMessage).where(ChatMessage.study_id == study_id,
                                                       ChatMessage.user_id == user.id)
                             .order_by(ChatMessage.id)))

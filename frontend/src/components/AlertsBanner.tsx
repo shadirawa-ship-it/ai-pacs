@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, post, type CriticalAlert } from "../api";
+import { api, BACKGROUND, post, type CriticalAlert } from "../api";
 
 /** Shows unacknowledged AI critical alerts to radiologists, refreshed every 30 s. */
 export default function AlertsBanner() {
@@ -8,7 +8,7 @@ export default function AlertsBanner() {
   const [open, setOpen] = useState(false);
 
   const load = useCallback(() => {
-    api<CriticalAlert[]>("/api/ai/alerts").then(setAlerts).catch(() => {});
+    api<CriticalAlert[]>("/api/ai/alerts", { headers: BACKGROUND }).then(setAlerts).catch(() => {});
   }, []);
 
   useEffect(() => {
