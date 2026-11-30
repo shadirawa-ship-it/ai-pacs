@@ -60,7 +60,9 @@ button.sm, .button.sm { padding: 4px 9px; font-size: 12px; font-weight: 500; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 
 /* shell */
-.topbar { display: flex; align-items: center; gap: 24px; padding: 0 18px; height: 52px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.shell { display: flex; flex-direction: column; height: 100vh; }
+.shell > main { flex: 1; min-height: 0; overflow: auto; }
+.topbar { display: flex; align-items: center; gap: 24px; padding: 0 18px; height: 52px; background: var(--panel); border-bottom: 1px solid var(--line); flex-shrink: 0; z-index: 5; }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; letter-spacing: .02em; }
 .brand.big { font-size: 22px; }
 .logo { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--accent); box-shadow: 0 0 12px #38bdf866; }
@@ -78,7 +80,7 @@ button.sm, .button.sm { padding: 4px 9px; font-size: 12px; font-weight: 500; }
 
 /* worklist */
 .filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; align-items: center; margin-bottom: 12px; }
-.filters input:not([type=date]) { width: 170px; }
+.filters input:not([type=date]):not([type=checkbox]) { width: 170px; }
 .quick { display: flex; gap: 4px; }
 .modchips { display: flex; gap: 6px; flex-wrap: wrap; width: 100%; }
 .chip { background: transparent; color: var(--muted); border: 1px solid var(--line); padding: 3px 10px; border-radius: 99px; font-weight: 500; font-size: 12px; }
@@ -110,7 +112,7 @@ td.num, th.num { text-align: right; }
 .badge.critical { background: var(--crit); color: white; border-color: var(--crit); font-weight: 700; }
 
 /* study */
-.study { padding: 12px; display: flex; flex-direction: column; gap: 10px; height: calc(100vh - 52px); }
+.study { padding: 12px; display: flex; flex-direction: column; gap: 10px; height: 100%; }
 .study-head { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; padding: 10px 14px; }
 .pt-name { font-size: 17px; font-weight: 700; }
 .send { display: inline-flex; gap: 4px; }
@@ -181,5 +183,18 @@ td.num, th.num { text-align: right; }
   .topbar { gap: 10px; padding: 0 10px; overflow-x: auto; }
   .userbox span:first-child { display: none; }
   .page { padding: 12px; }
-  .filters input:not([type=date]) { width: 100%; }
+  .filters input:not([type=date]):not([type=checkbox]) { width: 100%; }
 }
+
+/* critical alerts */
+.badge.critical-ack { color: #fca5a5; border-color: #7f1d1d; }
+.toggle { color: var(--text); font-size: 12.5px; }
+.alerts-banner { flex-shrink: 0; max-height: 40vh; overflow-y: auto; background: #450a0a; border-bottom: 1px solid var(--crit); color: #fecaca; }
+.alerts-toggle { background: transparent; color: #fecaca; width: 100%; justify-content: center; font-weight: 600; padding: 8px; border-radius: 0; }
+.alerts-banner ul { list-style: none; margin: 0; padding: 0 16px 10px; display: flex; flex-direction: column; gap: 6px; max-width: 1200px; margin-inline: auto; }
+.alerts-banner li { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: #2a0707; padding: 8px 10px; border-radius: 6px; }
+.alerts-banner li a { color: #fff; text-decoration: none; }
+.alerts-banner .reason { flex: 1; min-width: 200px; }
+.pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--crit); box-shadow: 0 0 0 0 #ef4444aa; animation: pulse 1.6s infinite; }
+@keyframes pulse { 70% { box-shadow: 0 0 0 10px #ef444400; } 100% { box-shadow: 0 0 0 0 #ef444400; } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }

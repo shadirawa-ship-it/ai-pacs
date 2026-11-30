@@ -94,6 +94,41 @@ Flow for **Run AI analysis**:
 
 `AI_MOCK=true` runs the full pipeline without calling a model, for demos.
 
+### CT windows
+
+Each sampled CT slice is rendered twice with window presets chosen from the
+body part / description: chest → lung (-600/1500) + mediastinal (40/400);
+head → brain (40/80) + bone (600/2800); otherwise soft tissue (50/400) + bone
+(400/1800). The model is told these are the same slice.
+
+### Prior comparison
+
+When enabled (default), the agent looks up the same PatientID's earlier studies,
+prefers one sharing a modality, and adds up to `AI_PRIOR_MAX_IMAGES` (8) of its
+images, the interval in months (never dates) and, if signed, its report
+(name-scrubbed). The schema has a `comparison` field for interval change.
+
+### Clinical indication
+
+If the user gives no indication, the order tags of the study (Reason for
+Study, Requested Procedure Description, ...) are used after scrubbing.
+
+### Automatic triage
+
+With `AUTO_TRIAGE=true` a background worker in the API follows Orthanc's
+change feed. When a study becomes *stable* (no new image for 30 s) and
+contains a modality in `AUTO_TRIAGE_MODALITIES`, it is analyzed once,
+automatically (marked "auto"). The feed position is stored in the database so
+restarts neither skip nor repeat studies; on first start it begins from "now"
+instead of back-filling the archive. Run one API replica with auto-triage on.
+
+Critical alerts:
+* a red banner for radiologists/admins listing unacknowledged alerts, refreshed every 30 s;
+* the worklist's "Critical first" sort puts them on top;
+* "Acknowledge" records who and when (audited);
+* optional `ALERT_WEBHOOK_URL` receives a JSON POST (study id, modality,
+  reason, link) with no patient identifiers, e.g. for Teams/Slack/pager bridges.
+
 ### Known AI limitations (by design, documented to users)
 
 * Sampled 8-bit renders, not full-fidelity volumes; no windowing control, no
@@ -118,12 +153,11 @@ Flow for **Run AI analysis**:
 **Phase 1 (this MVP):** ingest, archive, search, quick + OHIF viewers, upload,
 AI draft read + chat, reports with sign-off, users/roles, audit, DICOM nodes.
 
-**Phase 2:**
+**Phase 2 (in progress):**
+* Done: prior-study comparison, CT window presets, automatic triage on
+  arrival with critical-alert banner, acknowledgement, webhook and priority sort.
 * Modality worklist (MWL) and HL7/FHIR orders from the RIS/HIS.
-* Prior-study comparison in the AI context; multiple window presets for CT
-  (lung, bone, brain) and MIP for angiography.
-* Automatic AI triage on arrival (Orthanc "stable study" event → queue →
-  worklist priority), with critical-alert notifications.
+* MIP for angiography / CTA in the AI context.
 * Report templates per modality, addenda, PDF export, DICOM SR output.
 * SSO (OIDC/SAML), MFA, per-site access rules.
 

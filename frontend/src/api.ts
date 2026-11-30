@@ -27,6 +27,8 @@ export interface StudySummary {
   report_status: "draft" | "final" | null;
   ai_status: "pending" | "complete" | "failed" | null;
   ai_critical: boolean;
+  ai_alert_acknowledged: boolean;
+  ai_trigger: "manual" | "auto" | null;
 }
 
 export interface Series {
@@ -62,6 +64,7 @@ export interface Finding {
 export interface AnalysisResult {
   exam_summary: string;
   image_quality: string;
+  comparison?: string;
   findings: Finding[];
   impression: string[];
   differential_diagnosis: { diagnosis: string; likelihood: string; rationale: string }[];
@@ -80,6 +83,8 @@ export interface AIImage {
   series_number: string;
   series_description: string;
   position: string;
+  window?: string | null;
+  prior?: boolean;
 }
 
 export interface Analysis {
@@ -93,6 +98,20 @@ export interface Analysis {
   images: AIImage[] | null;
   error: string | null;
   disclaimer: string;
+  trigger: "manual" | "auto";
+  prior_study_id: string | null;
+  critical: boolean;
+  alert_acknowledged: boolean;
+}
+
+export interface CriticalAlert {
+  analysis_id: number;
+  study_id: string;
+  created_at: string;
+  trigger: "manual" | "auto";
+  reason: string;
+  patient_name: string;
+  description: string;
 }
 
 export interface ChatMsg {

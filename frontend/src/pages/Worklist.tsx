@@ -13,17 +13,20 @@ export default function Worklist() {
   const nav = useNavigate();
   const [filters, setFilters] = useState({ patient_name: "", patient_id: "", accession: "", description: "", date_from: "", date_to: "" });
   const [mods, setMods] = useState<string[]>([]);
+  const [priority, setPriority] = useState(() => localStorage.getItem("wl.priority") === "1");
+  const [auto, setAuto] = useState(true);
   const [studies, setStudies] = useState<StudySummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const search = useCallback(async () => {
-    setLoading(true);
+  const search = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError("");
     const q = new URLSearchParams();
     Object.entries(filters).forEach(([k, v]) => v && q.set(k, k.startsWith("date") ? toDicomDate(v) : v));
     if (mods.length) q.set("modality", mods.join(","));
     q.set("limit", "200");
+    if (priority) q.set("sort", "priority");
     try {
       setStudies(await api<StudySummary[]>(`/api/studies?${q}`));
     } catch (e) {
@@ -31,12 +34,28 @@ export default function Worklist() {
     } finally {
       setLoading(false);
     }
-  }, [filters, mods]);
+  }, [filters, mods, priority]);
 
   useEffect(() => {
     search();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mods]);
+  }, [mods, priority]);
+
+  useEffect(() => {
+    if (!auto) return;
+    const t = setInterval(() => search(true), 30000);
+    return () => clearInterval(t);
+  }, [auto, search]);
+
+  const togglePriority = () => {
+    const v = !priority;
+    setPriority(v);
+    try {
+      localStorage.setItem("wl.priority", v ? "1" : "0");
+    } catch {
+      /* storage unavailable */
+    }
+  };
 
   const set = (k: keyof typeof filters) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setFilters({ ...filters, [k]: e.target.value });
@@ -68,6 +87,12 @@ export default function Worklist() {
           <button type="button" className="ghost sm" onClick={() => setFilters({ ...filters, date_from: "", date_to: "" })}>Any date</button>
         </div>
         <button type="submit">Search</button>
+        <label className="inline toggle" title="Unacknowledged AI critical alerts first, then unsigned studies">
+          <input type="checkbox" checked={priority} onChange={togglePriority} /> Critical first
+        </label>
+        <label className="inline toggle" title="Refresh every 30 seconds">
+          <input type="checkbox" checked={auto} onChange={() => setAuto(!auto)} /> Auto-refresh
+        </label>
         <div className="modchips">
           {MODALITIES.map((m) => (
             <button
@@ -101,7 +126,7 @@ export default function Worklist() {
           </thead>
           <tbody>
             {studies.map((s) => (
-              <tr key={s.id} onClick={() => nav(`/studies/${s.id}`)} className={s.ai_critical ? "critical-row" : ""}>
+              <tr key={s.id} onClick={() => nav(`/studies/${s.id}`)} className={s.ai_critical && !s.ai_alert_acknowledged ? "critical-row" : ""}>
                 <td className="strong">{s.patient_name || "—"}</td>
                 <td>{s.patient_id}</td>
                 <td>{ageFrom(s.patient_birth_date, s.study_date)} {s.patient_sex}</td>
@@ -110,7 +135,7 @@ export default function Worklist() {
                 <td>{s.description}</td>
                 <td>{s.accession}</td>
                 <td className="num">{s.instance_count}</td>
-                <td><AIBadge status={s.ai_status} critical={s.ai_critical} /></td>
+                <td><AIBadge status={s.ai_status} critical={s.ai_critical} acknowledged={s.ai_alert_acknowledged} trigger={s.ai_trigger} /></td>
                 <td><ReportBadge status={s.report_status} /></td>
               </tr>
             ))}

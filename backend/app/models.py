@@ -44,7 +44,8 @@ class AIAnalysis(Base):
     __tablename__ = "ai_analyses"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     study_id: Mapped[str] = mapped_column(String(64), index=True)  # Orthanc study id
-    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)  # None = auto
+    trigger: Mapped[str | None] = mapped_column(String(16), nullable=True, default="manual")  # manual|auto
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     model: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|complete|failed
@@ -55,6 +56,10 @@ class AIAnalysis(Base):
     request_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    prior_study_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    critical: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
+    alert_ack_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    alert_ack_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ChatMessage(Base):
@@ -81,3 +86,11 @@ class Report(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     signed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class KeyValue(Base):
+    """Small persistent state (e.g. the last processed Orthanc change sequence)."""
+
+    __tablename__ = "kv"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)

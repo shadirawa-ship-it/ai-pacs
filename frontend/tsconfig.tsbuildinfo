@@ -1,1 +1,0 @@
-{"root":["./src/App.tsx","./src/api.ts","./src/main.tsx","./src/components/AIPanel.tsx","./src/components/Badges.tsx","./src/components/ImageViewer.tsx","./src/components/ReportPanel.tsx","./src/pages/Admin.tsx","./src/pages/Login.tsx","./src/pages/Study.tsx","./src/pages/Upload.tsx","./src/pages/Worklist.tsx"],"version":"5.9.3"}

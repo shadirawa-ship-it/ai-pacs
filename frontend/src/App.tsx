@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useNavigate } from "react-router-dom";
-import { api, canUpload, post, type User } from "./api";
+import { api, canUpload, canUseAI, post, type User } from "./api";
+import AlertsBanner from "./components/AlertsBanner";
 import Login from "./pages/Login";
 import Worklist from "./pages/Worklist";
 import StudyPage from "./pages/Study";
@@ -78,6 +79,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           <button className="ghost" onClick={logout}>Sign out</button>
         </div>
       </header>
+      {canUseAI(user) && <AlertsBanner />}
       <main>{children}</main>
     </div>
   );

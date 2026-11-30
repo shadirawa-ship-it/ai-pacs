@@ -11,6 +11,10 @@ AI assistant for decision support.
   differential, critical alerts) from de-identified images and answers
   follow-up questions. Clearly labeled as decision support; a radiologist
   reviews, edits and signs the report.
+* **Automatic triage:** new studies are analyzed as soon as they finish
+  arriving; possible critical findings raise a banner, jump to the top of the
+  worklist and can post to a webhook. The AI compares with the patient's prior
+  study and sees CT in lung/soft-tissue/bone/brain windows.
 * Roles, audit log, upload (files / folders / ZIP), send to remote DICOM nodes.
 
 ![Worklist](docs/screenshots/2-worklist.png)
@@ -37,7 +41,7 @@ Open http://localhost:8080 and sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
 
 ```bash
 pip install pydicom pynetdicom numpy
-python scripts/generate_demo_dicom.py demo-dicom    # CT, MR, US (+cine), CR, XA (cath), NM
+python scripts/generate_demo_dicom.py demo-dicom    # CT (+ a prior), MR, US (+cine), CR, XA (cath), NM
 python scripts/send_dicom.py demo-dicom --host localhost --port 4242 --aet AIPACS
 ```
 
@@ -68,6 +72,11 @@ To send studies back to a workstation, register it in **Admin → DICOM nodes**.
 | `AI_MODEL` | Defaults to `claude-opus-5-5` |
 | `AI_MOCK` | `true` runs the AI workflow without calling a model (demo) |
 | `AI_MAX_IMAGES` | Images sampled per analysis (default 24) |
+| `AI_PRIOR_MAX_IMAGES` | Images sampled from the prior study (default 8) |
+| `AUTO_TRIAGE` | `true` analyzes every new study on arrival |
+| `AUTO_TRIAGE_MODALITIES` | Modalities to auto-triage (default CT,MR,CR,DX,US,XA,NM,PT,MG,RF) |
+| `ALERT_WEBHOOK_URL` | Optional POST target for critical AI alerts (no patient identifiers) |
+| `PUBLIC_URL` | Base URL used in alert links |
 | `COOKIE_SECURE` | `true` when served over HTTPS |
 
 ## Roles

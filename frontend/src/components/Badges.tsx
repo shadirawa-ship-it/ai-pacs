@@ -8,10 +8,27 @@ export function ModalityBadges({ mods }: { mods: string[] }) {
   );
 }
 
-export function AIBadge({ status, critical }: { status: string | null; critical?: boolean }) {
+export function AIBadge({ status, critical, acknowledged, trigger }: {
+  status: string | null; critical?: boolean; acknowledged?: boolean; trigger?: string | null;
+}) {
   if (!status) return <span className="muted">—</span>;
-  if (critical) return <span className="badge critical">AI alert</span>;
-  return <span className={`badge ai-${status}`}>{status === "complete" ? "AI draft" : status}</span>;
+  const auto = trigger === "auto" ? <span className="tiny muted" title="Analyzed automatically on arrival"> auto</span> : null;
+  if (critical) {
+    return (
+      <span>
+        <span className={`badge ${acknowledged ? "critical-ack" : "critical"}`} title={acknowledged ? "Alert acknowledged" : "Unacknowledged AI critical alert"}>
+          AI alert{acknowledged ? " ✓" : ""}
+        </span>
+        {auto}
+      </span>
+    );
+  }
+  return (
+    <span>
+      <span className={`badge ai-${status}`}>{status === "complete" ? "AI draft" : status}</span>
+      {auto}
+    </span>
+  );
 }
 
 export function ReportBadge({ status }: { status: string | null }) {
