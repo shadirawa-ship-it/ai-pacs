@@ -4,9 +4,9 @@ WORKDIR /srv
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 COPY app ./app
-RUN useradd -r -u 10001 pacs && mkdir -p /data && chown pacs /data
+RUN useradd -r -u 10001 pacs && mkdir -p /data /worklists && chown pacs /data /worklists
 USER 10001
-EXPOSE 8000
+EXPOSE 8000 2575
 HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)" || exit 1
 # Only nginx can reach this port (internal network); it overwrites X-Forwarded-For
 # with the real client address, so trusting forwarded headers here is safe.

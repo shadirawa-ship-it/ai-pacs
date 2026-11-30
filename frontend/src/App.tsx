@@ -7,6 +7,7 @@ import Worklist from "./pages/Worklist";
 import StudyPage from "./pages/Study";
 import Upload from "./pages/Upload";
 import Admin from "./pages/Admin";
+import Orders from "./pages/Orders";
 import Account, { AccountSetup } from "./pages/Account";
 
 interface AuthCtx {
@@ -49,6 +50,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Worklist />} />
             <Route path="/studies/:id" element={<StudyPage />} />
+            <Route path="/orders" element={<Orders />} />
             {canUpload(user) && <Route path="/upload" element={<Upload />} />}
             {user.role === "admin" && <Route path="/admin" element={<Admin />} />}
             <Route path="/account" element={<Account />} />
@@ -82,6 +84,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         </div>
         <nav>
           <NavLink to="/" end>Worklist</NavLink>
+          <NavLink to="/orders">Schedule</NavLink>
           {canUpload(user) && <NavLink to="/upload">Upload</NavLink>}
           {user?.role === "admin" && <NavLink to="/admin">Admin</NavLink>}
         </nav>

@@ -55,6 +55,7 @@ services:
       ORTHANC__DICOM_ALWAYS_ALLOW_STORE: ${DICOM_ALLOW_ANY_SENDER:-false}
       ORTHANC__DICOM_CHECK_MODALITY_HOST: "true"
       ORTHANC__DICOM_ALWAYS_ALLOW_ECHO: "true"
+      ORTHANC__DICOM_ALWAYS_ALLOW_FIND_WORKLIST: ${DICOM_ALLOW_ANY_SENDER:-false}  # else registered nodes only
       ORTHANC__DICOM_MODALITIES_IN_DATABASE: "true"   # registered nodes survive restarts
       ORTHANC__DATABASE_SERVER_IDENTIFIER: ai-pacs-orthanc  # stable key for those settings
       ORTHANC__STORAGE_COMPRESSION: "false"
@@ -77,9 +78,14 @@ services:
       OHIF_PLUGIN_ENABLED: "true"
       ORTHANC__OHIF__DATA_SOURCE: dicom-web
       ORTHANC__ORTHANC_EXPLORER_2__ENABLE: "false"
+      # Modality worklist (C-FIND MWL): answered from the .wl files the API writes
+      WORKLISTS_PLUGIN_ENABLED: "true"
+      ORTHANC__WORKLISTS__DATABASE: /var/lib/orthanc/worklists
+      ORTHANC__WORKLISTS__FILTER_ISSUER_AET: "false"
       VERBOSE_ENABLED: "false"
     volumes:
       - orthanc-storage:/var/lib/orthanc/db
+      - worklists:/var/lib/orthanc/worklists
 
   api:
     <<: *hardening
@@ -94,6 +100,10 @@ services:
     tmpfs:
       - /tmp
     cap_drop: [ALL]
+    ports:
+      # HL7 v2 MLLP listener for orders from the RIS/HIS (off unless HL7_MLLP_ENABLED=true).
+      # Bound to localhost by default; set HL7_BIND=0.0.0.0 and firewall it to your interface engine.
+      - "${HL7_BIND:-127.0.0.1}:${HL7_PORT:-2575}:2575"
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
       DATABASE_URL: postgresql+psycopg://pacs:${POSTGRES_PASSWORD}@db:5432/pacs
@@ -125,12 +135,19 @@ services:
       AUTO_TRIAGE_MODALITIES: ${AUTO_TRIAGE_MODALITIES:-CT,MR,CR,DX,US,XA,NM,PT,MG,RF}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      REPORT_INSTITUTION: ${REPORT_INSTITUTION:-Radiology Department}
+      WORKLIST_DIR: /worklists
+      HL7_MLLP_ENABLED: ${HL7_MLLP_ENABLED:-false}
+      HL7_ALLOWED_IPS: ${HL7_ALLOWED_IPS:-}
+      INTEGRATION_API_KEY: ${INTEGRATION_API_KEY:-}
+      ORDER_TIMEZONE: ${ORDER_TIMEZONE:-UTC}
       AUDIT_SYSLOG_HOST: ${AUDIT_SYSLOG_HOST:-}
       AUDIT_SYSLOG_PORT: ${AUDIT_SYSLOG_PORT:-6514}
       AUDIT_SYSLOG_TLS: ${AUDIT_SYSLOG_TLS:-true}
       AUDIT_SOURCE_ID: ${AUDIT_SOURCE_ID:-AI-PACS}
     volumes:
       - api-data:/data
+      - worklists:/worklists
 
   web:
     <<: *hardening
@@ -156,3 +173,4 @@ volumes:
   db-data:
   orthanc-storage:
   api-data:
+  worklists:

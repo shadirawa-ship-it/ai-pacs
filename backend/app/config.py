@@ -88,6 +88,16 @@ class Settings:
     alert_webhook_url: str = os.getenv("ALERT_WEBHOOK_URL", "")
     public_url: str = os.getenv("PUBLIC_URL", "http://localhost:8080").rstrip("/")
 
+    report_institution: str = os.getenv("REPORT_INSTITUTION", "Radiology Department")
+
+    # Orders / modality worklist
+    worklist_dir: str = os.getenv("WORKLIST_DIR", "")  # shared with Orthanc's Worklists plugin
+    hl7_mllp_enabled: bool = _bool("HL7_MLLP_ENABLED", False)
+    hl7_mllp_port: int = int(os.getenv("HL7_MLLP_LISTEN_PORT", "2575"))
+    hl7_allowed_ips: list[str] = field(default_factory=lambda: _list("HL7_ALLOWED_IPS", ""))
+    integration_api_key: str = os.getenv("INTEGRATION_API_KEY", "")  # for HL7/FHIR over HTTP
+    order_tz: str = os.getenv("ORDER_TIMEZONE", "UTC")  # local time zone of HL7 timestamps
+
     max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "2048"))
 
     @property

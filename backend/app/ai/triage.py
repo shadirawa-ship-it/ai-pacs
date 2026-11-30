@@ -1,5 +1,6 @@
-"""Automatic AI triage: watch Orthanc's change feed for studies that have
-finished arriving ("StableStudy") and queue an AI analysis for each.
+"""Archive watcher: follow Orthanc's change feed for studies that have finished
+arriving ("StableStudy"), link each to its order, and (with AUTO_TRIAGE) queue
+an AI analysis.
 
 Runs as a background thread inside the API process. Run a single API replica
 with AUTO_TRIAGE enabled (or move this into its own worker service).
@@ -10,7 +11,7 @@ import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from .. import orthanc
+from .. import orders, orthanc
 from ..config import settings
 from ..db import SessionLocal
 from ..models import KeyValue
@@ -42,8 +43,21 @@ def _set_seq(seq: int) -> None:
         db.commit()
 
 
-def wants(study_id: str) -> bool:
-    mods = str(orthanc.study(study_id).get("RequestedTags", {}).get("ModalitiesInStudy", ""))
+def needed() -> bool:
+    return (settings.auto_triage and settings.ai_enabled) or bool(settings.worklist_dir)
+
+
+def link_order(study_id: str, st: dict) -> None:
+    tags = st.get("MainDicomTags", {})
+    with SessionLocal() as db:
+        orders.link_study(db, study_id, tags.get("StudyInstanceUID", ""), tags.get("AccessionNumber", ""))
+
+
+def wants(study_id: str, st: dict | None = None) -> bool:
+    if not (settings.auto_triage and settings.ai_enabled):
+        return False
+    st = st or orthanc.study(study_id)
+    mods = str(st.get("RequestedTags", {}).get("ModalitiesInStudy", ""))
     return bool({m.upper() for m in mods.split("\\") if m} & set(settings.auto_triage_modalities))
 
 
@@ -70,7 +84,12 @@ def poll_once(seq: int) -> int:
     for ch in page.get("Changes", []):
         if ch.get("ChangeType") == "StableStudy":
             try:
-                if wants(ch["ID"]):
+                st = orthanc.study(ch["ID"])
+                try:
+                    link_order(ch["ID"], st)
+                except Exception as e:
+                    log.warning("Order link failed for study %s: %s", ch["ID"], e)
+                if wants(ch["ID"], st):
                     enqueue(ch["ID"])
                     log.info("Queued auto-triage for study %s", ch["ID"])
             except Exception as e:  # study may have been deleted meanwhile
@@ -87,7 +106,7 @@ def _loop() -> None:
         except Exception as e:
             log.warning("Archive not reachable yet: %s", e)
             _stop.wait(5)
-    log.info("Auto-triage watching archive changes from seq %s", seq)
+    log.info("Watching archive changes from seq %s", seq)
     while not _stop.is_set():
         try:
             new = poll_once(seq)
@@ -117,4 +136,5 @@ def stop() -> None:
 
 
 def status() -> dict:
-    return {"enabled": bool(_thread and _thread.is_alive()), "queued": len(_queued)}
+    return {"enabled": bool(_thread and _thread.is_alive() and settings.auto_triage and settings.ai_enabled),
+            "queued": len(_queued)}

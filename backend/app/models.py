@@ -125,3 +125,57 @@ class KeyValue(Base):
     __tablename__ = "kv"
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[str] = mapped_column(Text)
+
+
+class ReportTemplate(Base):
+    __tablename__ = "report_templates"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    modality: Mapped[str | None] = mapped_column(String(16), nullable=True)  # None = any
+    keywords: Mapped[str] = mapped_column(String(255), default="")  # comma separated
+    findings: Mapped[str] = mapped_column(Text, default="")
+    impression: Mapped[str] = mapped_column(Text, default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ReportAddendum(Base):
+    __tablename__ = "report_addenda"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    report_id: Mapped[int] = mapped_column(ForeignKey("reports.id"), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+ORDER_STATUSES = ("scheduled", "in_progress", "completed", "cancelled")
+
+
+class Order(Base):
+    """A scheduled imaging procedure, entered here or received from the RIS/HIS."""
+
+    __tablename__ = "orders"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    accession: Mapped[str] = mapped_column(String(16), unique=True, index=True)
+    patient_id: Mapped[str] = mapped_column(String(64), index=True)
+    issuer: Mapped[str] = mapped_column(String(64), default="")
+    patient_name: Mapped[str] = mapped_column(String(255))  # DICOM PN: FAMILY^GIVEN
+    patient_birth_date: Mapped[str] = mapped_column(String(8), default="")  # YYYYMMDD
+    patient_sex: Mapped[str] = mapped_column(String(1), default="")
+    modality: Mapped[str] = mapped_column(String(16))
+    station_aet: Mapped[str] = mapped_column(String(16), default="")
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime, index=True)  # local time, naive
+    procedure_code: Mapped[str] = mapped_column(String(64), default="")
+    procedure_description: Mapped[str] = mapped_column(String(255), default="")
+    requested_procedure_id: Mapped[str] = mapped_column(String(16), default="")
+    referring_physician: Mapped[str] = mapped_column(String(255), default="")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    priority: Mapped[str] = mapped_column(String(8), default="routine")  # routine|urgent|stat
+    status: Mapped[str] = mapped_column(String(16), default="scheduled", index=True)
+    study_instance_uid: Mapped[str] = mapped_column(String(64), index=True)
+    study_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)  # Orthanc id
+    placer_order: Mapped[str] = mapped_column(String(64), default="")  # RIS/HIS order number
+    source: Mapped[str] = mapped_column(String(8), default="manual")  # manual|hl7|fhir
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

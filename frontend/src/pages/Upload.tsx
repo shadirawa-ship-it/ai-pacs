@@ -113,7 +113,11 @@ export default function Upload() {
             <tr><td>Port</td><td><code>{sys?.dicom_port ?? 4242}</code></td></tr>
           </tbody>
         </table>
-        <p className="muted small">Images arrive via DICOM C-STORE and appear in the worklist automatically.</p>
+        <p className="muted small">
+          Images arrive via DICOM C-STORE and appear in the worklist automatically. The same AE title, host and port
+          answer <strong>modality worklist (MWL) queries</strong>, so scanners can pick scheduled patients from the{" "}
+          <Link to="/orders">Schedule</Link> instead of typing their details.
+        </p>
       </div>
     </div>
   );

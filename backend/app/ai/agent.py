@@ -311,13 +311,13 @@ def _final_text(message) -> str:
 # ----------------------------------------------------------------- analysis ---
 
 def analyze(study_id: str, clinical_question: str | None, include_prior: bool = True,
-            prior_lookup=None) -> dict:
+            prior_lookup=None, order_reason: str = "") -> dict:
     """Run a structured draft read. Returns dict with result, images, usage, prior."""
     images, series_meta = select_images(study_id)
     if not images:
         raise AIError("No image series found in this study")
     _, names = _study_context(study_id)
-    question = (clinical_question or "").strip() or order_indication(study_id)
+    question = (clinical_question or "").strip() or order_reason.strip() or order_indication(study_id)
     question = scrub_text(question, names).strip()
     prior = load_prior(study_id, len(images) + 1, prior_lookup=prior_lookup) if include_prior else None
     all_images = images + (prior.images if prior else [])

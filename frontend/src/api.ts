@@ -147,6 +147,43 @@ export interface Report {
   updated_at: string | null;
   signed_by: string | null;
   signed_at: string | null;
+  addenda: { id: number; text: string; author: string | null; created_at: string }[];
+}
+
+export interface ReportTemplate {
+  id: number;
+  name: string;
+  modality: string | null;
+  keywords: string;
+  findings: string;
+  impression: string;
+  active: boolean;
+  suggested?: boolean;
+}
+
+export interface Order {
+  id: number;
+  accession: string;
+  patient_id: string;
+  issuer: string;
+  patient_name: string;
+  patient_birth_date: string;
+  patient_sex: string;
+  modality: string;
+  station_aet: string;
+  scheduled_at: string;
+  procedure_code: string;
+  procedure_description: string;
+  requested_procedure_id: string;
+  referring_physician: string;
+  reason: string;
+  priority: "routine" | "urgent" | "stat";
+  status: "scheduled" | "in_progress" | "completed" | "cancelled";
+  study_instance_uid: string;
+  study_id: string | null;
+  placer_order: string;
+  source: "manual" | "hl7" | "fhir";
+  created_at: string | null;
 }
 
 export class ApiError extends Error {

@@ -11,4 +11,5 @@ pydicom==3.0.2
 numpy==2.5.5
 python-multipart==0.0.34
 email-validator==2.3.0
+reportlab==4.4.4
 cryptography==50.0.2

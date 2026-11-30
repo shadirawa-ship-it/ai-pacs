@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, del, patch, post, put, type Role, type User } from "../api";
+import { api, del, patch, post, put, type ReportTemplate, type Role, type User } from "../api";
 
 interface SystemInfo {
   dicom_aet: string;
@@ -35,19 +35,20 @@ interface Audit {
 const ROLES: Role[] = ["admin", "radiologist", "technologist", "viewer"];
 
 export default function Admin() {
-  const [tab, setTab] = useState<"system" | "users" | "nodes" | "audit">("system");
+  const [tab, setTab] = useState<"system" | "users" | "nodes" | "templates" | "audit">("system");
   return (
     <div className="page">
       <div className="tabs big">
-        {(["system", "users", "nodes", "audit"] as const).map((t) => (
+        {(["system", "users", "nodes", "templates", "audit"] as const).map((t) => (
           <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
-            {{ system: "System", users: "Users", nodes: "DICOM nodes", audit: "Audit log" }[t]}
+            {{ system: "System", users: "Users", nodes: "DICOM nodes", templates: "Report templates", audit: "Audit log" }[t]}
           </button>
         ))}
       </div>
       {tab === "system" && <SystemTab />}
       {tab === "users" && <UsersTab />}
       {tab === "nodes" && <NodesTab />}
+      {tab === "templates" && <TemplatesTab />}
       {tab === "audit" && <AuditTab />}
     </div>
   );
@@ -253,5 +254,75 @@ function AuditTab() {
         </table>
       </div>
     </>
+  );
+}
+
+const EMPTY_TEMPLATE = { name: "", modality: "", keywords: "", findings: "", impression: "", active: true };
+
+function TemplatesTab() {
+  const [items, setItems] = useState<ReportTemplate[]>([]);
+  const [editing, setEditing] = useState<number | "new" | null>(null);
+  const [form, setForm] = useState(EMPTY_TEMPLATE);
+  const [err, setErr] = useState("");
+  const load = () => api<ReportTemplate[]>("/api/report-templates?include_inactive=true").then(setItems);
+  useEffect(() => { load(); }, []);
+
+  function edit(t: ReportTemplate | null) {
+    setErr("");
+    setEditing(t ? t.id : "new");
+    setForm(t ? { name: t.name, modality: t.modality ?? "", keywords: t.keywords, findings: t.findings, impression: t.impression, active: t.active } : EMPTY_TEMPLATE);
+  }
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const body = { ...form, modality: form.modality || null };
+      if (editing === "new") await post("/api/report-templates", body);
+      else await put(`/api/report-templates/${editing}`, body);
+      setEditing(null);
+      load();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  }
+
+  return (
+    <div className="templates">
+      <p className="muted">Structured templates radiologists can insert into a report. The best match for each study (modality and keywords in the study description or body part) is starred.</p>
+      <div className="row"><button onClick={() => edit(null)}>New template</button></div>
+      <div className="card table-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>Modality</th><th>Keywords</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            {items.map((t) => (
+              <tr key={t.id}>
+                <td>{t.name}</td><td>{t.modality ?? "any"}</td><td className="small">{t.keywords}</td>
+                <td>{t.active ? "Active" : "Hidden"}</td>
+                <td className="row">
+                  <button className="ghost sm" onClick={() => edit(t)}>Edit</button>
+                  <button className="danger sm" onClick={() => confirm(`Delete "${t.name}"?`) && del(`/api/report-templates/${t.id}`).then(load)}>Delete</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {editing !== null && (
+        <form className="card pad template-form" onSubmit={save}>
+          <div className="row wrap">
+            <input placeholder="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+            <input placeholder="Modality (blank = any)" value={form.modality} onChange={(e) => setForm({ ...form, modality: e.target.value })} maxLength={16} />
+            <input placeholder="Keywords, comma separated" value={form.keywords} onChange={(e) => setForm({ ...form, keywords: e.target.value })} />
+            <label className="inline"><input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} /> Active</label>
+          </div>
+          <label>Findings<textarea rows={12} value={form.findings} onChange={(e) => setForm({ ...form, findings: e.target.value })} /></label>
+          <label>Impression<textarea rows={4} value={form.impression} onChange={(e) => setForm({ ...form, impression: e.target.value })} /></label>
+          {err && <div className="error">{err}</div>}
+          <div className="row">
+            <button>Save template</button>
+            <button type="button" className="ghost" onClick={() => setEditing(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }

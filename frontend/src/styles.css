@@ -199,6 +199,30 @@ td.num, th.num { text-align: right; }
 @keyframes pulse { 70% { box-shadow: 0 0 0 10px #ef444400; } 100% { box-shadow: 0 0 0 0 #ef444400; } }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
 
+/* reports */
+.row.spread { justify-content: space-between; margin-top: 0; }
+.addenda { border-top: 1px solid var(--line); margin-top: 6px; }
+.addendum { background: var(--panel2); border-left: 3px solid var(--accent); padding: 6px 10px; border-radius: 0 6px 6px 0; margin: 6px 0; }
+.pre { white-space: pre-wrap; line-height: 1.45; }
+.addendum-form { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.template-form { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+
+/* orders / schedule */
+.worklist tbody tr.nohover { cursor: default; }
+.worklist tr.muted td { opacity: .55; }
+.orders .actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+.orders .actions .button, .orders .actions button { white-space: nowrap; }
+.badge.prio-stat { background: var(--crit); color: #fff; border-color: var(--crit); font-weight: 700; }
+.badge.prio-urgent { color: var(--warn); border-color: #78350f; }
+.badge.st-scheduled { color: var(--accent); border-color: #155e75; }
+.badge.st-in_progress { color: var(--warn); border-color: #78350f; }
+.badge.st-completed { color: var(--ok); border-color: #065f46; }
+.badge.st-cancelled { color: var(--muted); }
+.order-form { display: flex; flex-direction: column; gap: 10px; }
+.order-form h3 { margin: 0; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 14px; }
+.form-grid label, .order-form > label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+
 /* Account & security */
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .stack label, .login label { display: flex; flex-direction: column; gap: 4px; }
